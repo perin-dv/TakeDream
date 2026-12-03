@@ -7,7 +7,7 @@ from core.processing import ProcessingError
 from core.project_manager import ProjectManager
 from core.storage import read_json, write_json
 from media.ffmpeg_tools import FFmpegTools
-from media.music_analyzer import MusicAnalyzer
+from media.music_analyzer import MUSIC_ENGINE, MusicAnalyzer
 
 
 MUSIC_ANALYSIS_PATH = "analysis/music_analysis.json"
@@ -58,6 +58,7 @@ class MusicAnalysisPipeline:
                 isinstance(manifest, dict)
                 and manifest.get("fingerprint") == fingerprint
                 and isinstance(analysis, dict)
+                and analysis.get("engine") == MUSIC_ENGINE
             ):
                 progress(100)
                 stage("Musica ja analisada. Reutilizando mapa musical.")
@@ -76,7 +77,8 @@ class MusicAnalysisPipeline:
         write_json(
             manifest_path,
             {
-                "schema_version": "0.1",
+                "schema_version": "0.2",
+                "engine": MUSIC_ENGINE,
                 "path": str(music),
                 "filename": music.name,
                 "fingerprint": fingerprint,
