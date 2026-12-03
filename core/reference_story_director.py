@@ -5,6 +5,7 @@ import re
 import unicodedata
 from statistics import median
 
+from core.reference_semantics import reference_slot_pacing
 from core.best_shot_selector import candidate_selection_score, is_usable_wedding_candidate, source_too_close
 from core.wedding_semantics import STORY_SECTIONS, enrich_story_candidate
 from core.semantic_signals import PHASE_SLOTS, repetition_penalty, slot_score
@@ -234,7 +235,10 @@ def build_reference_story_director(reference_style, reference_music, target_ms):
     for definition, (start_ratio, end_ratio) in zip(PHASE_DEFINITIONS, boundaries):
         values = _scene_durations_in_range(reference_style, start_ratio, end_ratio)
         low, high = definition["shot_limits_ms"]
-        if values:
+        evidence = reference_slot_pacing(reference_style, PHASE_SLOTS.get(definition["key"]), start_ratio, end_ratio) if isinstance(reference_style, dict) else None
+        if evidence:
+            target_shot_ms = evidence["median_shot_ms"]
+        elif values:
             target_shot_ms = int(round(median(values)))
         else:
             target_shot_ms = int((low + high) / 2)
@@ -259,6 +263,7 @@ def build_reference_story_director(reference_style, reference_music, target_ms):
                 "target_shot_ms": target_shot_ms,
                 "desired_shots": desired_shots,
                 "reference_energy": _energy_for_range(reference_music, start_ratio, end_ratio),
+                "reference_semantic_pacing": evidence,
                 "unclassified_source_band": list(
                     UNCLASSIFIED_SOURCE_BANDS.get(definition["key"], (0.0, 1.0))
                 ),
@@ -274,6 +279,7 @@ def build_reference_story_director(reference_style, reference_music, target_ms):
         "phase_count": len(phases),
         "phases": phases,
         "reference_semantic_claim": False,
+        "reference_semantic_pacing_used": any(phase.get("reference_semantic_pacing") for phase in phases),
         "fallback_ordering": "source_chronology",
         "exact_cut_owner": "new_music_reference_mapping",
         "anti_repetition": "topic-and-source-cluster-v2",
