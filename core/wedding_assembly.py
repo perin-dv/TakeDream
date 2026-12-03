@@ -27,6 +27,7 @@ from core.wedding_story import (
 from editor.edit_plan import build_edit_plan
 from editor.reference_mapping import map_reference_timing
 from media.ffmpeg_tools import FFmpegTools
+from media.visual_analyzer import SCENE_ENGINE
 from profiles import get_style_preset
 from renderer.multisource_renderer import MultiSourceRenderer
 
@@ -632,7 +633,8 @@ class WeddingAssemblyPipeline:
             and isinstance(batch_summary, dict)
             and str(batch_summary.get("motion_gate_schema") or "") != MOTION_GATE_SCHEMA
         )
-        if not isinstance(batch_summary, dict) or source_changed or motion_cache_stale:
+        scene_cache_stale = isinstance(batch_summary, dict) and batch_summary.get("scene_engine") != SCENE_ENGINE
+        if not isinstance(batch_summary, dict) or source_changed or motion_cache_stale or scene_cache_stale:
             if motion_cache_stale and not source_changed:
                 stage("Atualizando Motion Gate para localizar chicotes internos...")
             else:
