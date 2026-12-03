@@ -5,6 +5,8 @@ def _music_points(music_analysis):
     if not isinstance(music_analysis, dict):
         return []
     points = music_analysis.get("edit_points_ms", [])
+    if isinstance(points, list) and float(music_analysis.get("beat_confidence") or 0) >= 0.65:
+        points = points + list(music_analysis.get("beat_points_ms") or [])
     if not isinstance(points, list):
         return []
     valid = []
@@ -29,6 +31,13 @@ def _music_phrase_points(music_analysis, target_duration_ms, minimum_gap_ms=6000
         return []
 
     candidates = []
+    for point in music_analysis.get("phrase_candidates_ms", []) or []:
+        try:
+            point = int(point)
+        except (TypeError, ValueError):
+            continue
+        if 0 < point < target_duration_ms:
+            candidates.append((point, 5.0))
     for item in music_analysis.get("transitions", []) or []:
         if not isinstance(item, dict):
             continue
