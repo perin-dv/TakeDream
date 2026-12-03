@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from core.assembly_quality import inspect_assembly
+from core.assembly_quality import inspect_assembly, repair_timeline_metadata
 from core.global_edit_planner import fit_story_budget
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
@@ -747,6 +747,8 @@ class WeddingAssemblyPipeline:
             reference_story_director=reference_story_director,
         )
         quality_path = root / "analysis/assembly_quality.json"
+        plan, repairs = repair_timeline_metadata(plan)
+        plan["automatic_repairs"] = repairs
         quality = inspect_assembly(plan)
         plan["quality_control"] = quality
         write_json(quality_path, quality)
