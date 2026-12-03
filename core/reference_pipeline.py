@@ -9,7 +9,7 @@ from core.storage import read_json, write_json
 from editor.reference_style import build_reference_style_profile
 from media.ffmpeg_tools import FFmpegTools
 from media.music_analyzer import MUSIC_ENGINE, MusicAnalyzer
-from media.visual_analyzer import VisualAnalyzer
+from media.visual_analyzer import SCENE_ENGINE, VisualAnalyzer
 
 
 REFERENCE_STYLE_PATH = "analysis/reference_style.json"
@@ -65,6 +65,7 @@ class ReferenceAnalysisPipeline:
                 and manifest.get("fingerprint") == fingerprint
                 and isinstance(cached_style, dict)
                 and cached_style.get("engine") == "reference-rhythm-v2"
+                and cached_style.get("scene_engine") == SCENE_ENGINE
                 and isinstance(cached_music, dict)
                 and cached_music.get("engine") == MUSIC_ENGINE
             ):
@@ -98,6 +99,7 @@ class ReferenceAnalysisPipeline:
             cancel=cancel,
         )
         style_profile = build_reference_style_profile(cut_times, duration_ms)
+        style_profile["scene_engine"] = SCENE_ENGINE
         style_profile["source_filename"] = reference.name
         style_profile["source_path"] = str(reference)
 
