@@ -1,13 +1,30 @@
 import re
+import tempfile
 from pathlib import Path
 
-from core.processing import ProcessingError
+from core.processing import ProcessingError, check_cancelled
 from media.process import run_media, run_media_progress
 
 
 PTS_RE = re.compile(r"pts_time:([0-9]+(?:\.[0-9]+)?)")
 YAVG_RE = re.compile(r"lavfi\.signalstats\.YAVG=([0-9]+(?:\.[0-9]+)?)")
 BLUR_RE = re.compile(r"blur mean:\s*([0-9]+(?:\.[0-9]+)?)", re.I)
+
+
+SCENE_ENGINE = "scene-detection-v2"
+
+
+def _is_flash_triplet(before, middle, after):
+    """Only discard a brief excursion if the image actually returns."""
+    if not before or len(before) != len(middle) or len(before) != len(after):
+        return False
+    n = len(before)
+    mean = lambda a: sum(a) / n
+    distance = lambda a, b: sum(abs(x-y) for x, y in zip(a, b)) / n
+    return (distance(before, after) <= 12
+            and abs(mean(before) - mean(after)) <= 8
+            and mean(middle) - max(mean(before), mean(after)) >= 35
+            and min(distance(before, middle), distance(middle, after)) >= 35)
 
 
 def build_scene_ranges(cut_times_ms, duration_ms, minimum_scene_ms=250):
@@ -150,9 +167,11 @@ class VisualAnalyzer:
                 metrics = score_visual_sample(duration_ms=scene["duration_ms"])
                 metrics["degraded"] = True
 
-            metrics["sampled"] = True
+            measured = not metrics.get("degraded") and (metrics.get("yavg") is not None or metrics.get("blur") is not None)
+            metrics["sampled"] = measured
+            metrics["estimated"] = not measured
             scene["quality"] = metrics
-            sampled += 1
+            sampled += int(measured)
             quality_percent = int((position + 1) * 100 / max(1, len(sample_indices)))
             progress(60 + int(quality_percent * 0.35))
 
@@ -179,7 +198,8 @@ class VisualAnalyzer:
         progress(100)
         stage("Análise visual concluída.")
         return {
-            "schema_version": "0.1",
+            "schema_version": "0.2",
+            "engine": SCENE_ENGINE,
             "scene_threshold": float(scene_threshold),
             "scenes": scenes,
             "summary": {
@@ -240,7 +260,40 @@ class VisualAnalyzer:
             milliseconds = int(round(float(match.group(1)) * 1000))
             if 0 < milliseconds < int(duration_ms):
                 values.append(milliseconds)
-        return sorted(set(values))
+        cuts = sorted(set(values))
+        # Short adjacent detections may be flashes. Verify the actual pixels;
+        # a short genuine shot must not be discarded merely for being short.
+        remove = set()
+        checked = 0
+        for first, second in zip(cuts, cuts[1:]):
+            if first in remove or second - first > 200 or first < 100:
+                continue
+            if second + 120 >= duration_ms or checked >= 40:
+                continue
+            check_cancelled(cancel)
+            checked += 1
+            try:
+                frames = [self._gray_sample(source, t, cancel=cancel)
+                          for t in (first - 100, (first + second) // 2, second + 100)]
+            except ProcessingError:
+                continue
+            if _is_flash_triplet(*frames):
+                remove.update((first, second))
+        return [cut for cut in cuts if cut not in remove]
+
+    def _gray_sample(self, source, time_ms, *, cancel=None):
+        with tempfile.TemporaryDirectory(prefix="takedream-flash-") as directory:
+            destination = Path(directory) / "sample.raw"
+            self.runner([
+                self.ffmpeg_path, "-hide_banner", "-nostdin", "-v", "error",
+                "-ss", f"{time_ms / 1000:.3f}", "-i", str(source),
+                "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=32:18,format=gray",
+                "-f", "rawvideo", "-y", str(destination),
+            ], cancel=cancel, timeout=30)
+            if not destination.is_file():
+                return b""
+            data = destination.read_bytes()
+            return data if len(data) == 32 * 18 else b""
 
     def sample_quality(self, source, sample_ms, duration_ms, *, cancel=None):
         seconds = max(0.0, float(sample_ms) / 1000.0)
