@@ -224,6 +224,7 @@ def map_reference_timing(
         "sections": mapped_sections,
         "music_snap_enabled": bool(music_points),
         "music_edit_points_available": len(music_points),
+        "music_edit_points_ms": [p for p in music_points if 0 < p < target_duration_ms],
         "music_phrase_points_ms": phrase_points,
         "music_phrase_count": len(phrases),
         "music_phrases": phrases,
