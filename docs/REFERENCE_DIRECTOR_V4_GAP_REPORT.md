@@ -68,3 +68,14 @@ Próximo incremento: baseline e Music DNA V2 / política de mixagem, condicionad
 - Testes adicionados para flashes, seleção técnica, sobreposição, semântica de referência, música e controle estrutural. Ainda não executados nesta rodada.
 
 Permanecem pendentes: compreensão temporal robusta, otimização global de orçamento por fase, timeline multitrack/editabilidade e equivalência export, autocorreção editorial com avaliação visual do render, perfil independente de 15 anos e validação integrada em Windows e com mídias reais. Não há merge até revisão final.
+
+
+### Rodada seguinte: orçamento narrativo e revisão
+
+- Global Edit Planner: fit_story_budget distribui reduções entre fases, mantém a ordem narrativa e procura preservar ao menos um take por fase quando o orçamento permite. Não sacrifica simplesmente toda a parte final ao atingir a duração alvo.
+- Timeline: novos projetos multi-vídeo recebem um segmento editável por take montado; remover/restaurar usa o mecanismo existente. As coordenadas correspondem ao MP4-base, e o mapa das fontes originais continua em wedding_assembly_plan.json.
+- Review/export: ambos resolvem review_source_path quando presente, evitando aplicar cortes da montagem sobre a primeira câmera original.
+- Autocorreção limitada: reconstitui posições e durações derivadas de intervalos válidos; não altera os intervalos de origem nem inventa mídia. Registra automatic_repairs antes da validação.
+- Testes de regressão adicionados em tests/test_global_edit_planner_v4.py, ainda não executados.
+
+Limites: não há substituição/reordenação de fontes brutas diretamente pela UI nesta rodada; a revisão ainda usa o MP4-base. Autocorreção visual/editorial, reconhecimento temporal, perfil de 15 anos e validação real permanecem pendentes. A branch de desenvolvimento continua única, sem merge.
