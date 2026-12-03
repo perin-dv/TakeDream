@@ -87,3 +87,38 @@ def inspect_assembly(plan, rendered_metadata=None):
         "short_take_count": sum(value < 850 for value in durations),
         "rendered": rendered,
     }
+
+
+def repair_timeline_metadata(plan):
+    """Repair derived positions only. Never replace or invent footage."""
+    from copy import deepcopy
+
+    result = deepcopy(plan)
+    clips = result.get("clips") or []
+    cursor = 0
+    changes = []
+    for index, clip in enumerate(clips):
+        try:
+            start, end = int(clip["start_ms"]), int(clip["end_ms"])
+            lower, upper = int(clip["source_start_ms"]), int(clip["source_end_ms"])
+        except (KeyError, TypeError, ValueError):
+            return deepcopy(plan), []
+        if not (0 <= lower <= start < end <= upper):
+            return deepcopy(plan), []
+        duration = end - start
+        expected = {"duration_ms": duration, "timeline_start_ms": cursor,
+                    "timeline_end_ms": cursor + duration}
+        changed = {key: value for key, value in expected.items() if clip.get(key) != value}
+        if changed:
+            changes.append({"clip": index, "fields": list(changed)})
+            clip.update(changed)
+        cursor += duration
+    target = int(result.get("target_duration_ms") or 0)
+    if not clips or (target and cursor > target):
+        return deepcopy(plan), []
+    if result.get("estimated_duration_ms") != cursor:
+        result["estimated_duration_ms"] = cursor
+        changes.append({"field": "estimated_duration_ms"})
+    if changes:
+        result["duration_shortfall_ms"] = max(0, target - cursor)
+    return result, changes
