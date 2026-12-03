@@ -158,5 +158,14 @@ class MotionGateTests(unittest.TestCase):
         self.assertEqual(clip["motion_trim_total_ms"], 1300)
 
 
+    def test_short_safe_window_does_not_restore_whip_edges(self):
+        candidate = {
+            "start_ms": 1000, "end_ms": 5000, "duration_ms": 4000,
+            "motion_classification": "edge_whip_both",
+            "motion_safe_start_ms": 2500, "motion_safe_end_ms": 2800,
+        }
+        self.assertIsNone(_window(candidate, 2000))
+
+
 if __name__ == "__main__":
     unittest.main()
