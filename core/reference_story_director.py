@@ -453,6 +453,7 @@ def _decorate_candidate(candidate, phase, asset_order):
     # soundtrack, not the reference file duration, owns the final cut timing.
     copy["director_target_duration_ms"] = None
     copy["director_reference_target_duration_ms"] = phase.get("target_shot_ms")
+    copy["director_reference_semantic_pacing"] = phase.get("reference_semantic_pacing")
     copy["director_audio_intent"] = phase.get("audio_intent")
     copy["director_reference_energy"] = phase.get("reference_energy", 0.0)
     copy["director_topic_key"] = _topic_key(copy, asset_order)
