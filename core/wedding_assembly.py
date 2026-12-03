@@ -130,6 +130,7 @@ def _window(candidate, wanted_ms):
         "director_phase": candidate.get("director_phase"),
         "director_phase_label": candidate.get("director_phase_label"),
         "director_target_duration_ms": candidate.get("director_target_duration_ms"),
+        "director_reference_semantic_pacing": candidate.get("director_reference_semantic_pacing"),
         "director_audio_intent": candidate.get("director_audio_intent"),
         "director_reference_energy": candidate.get("director_reference_energy"),
         "zoom_scale": 1.0,
@@ -267,6 +268,7 @@ def _director_phase_summary(director, final_clips):
                 "clip_count": counts.get(key, 0),
                 "target_shot_ms": phase.get("target_shot_ms"),
                 "reference_energy": phase.get("reference_energy"),
+                "reference_semantic_pacing": phase.get("reference_semantic_pacing"),
             }
         )
     if totals.get("chronology_fill"):
@@ -483,6 +485,9 @@ def build_wedding_assembly_plan(
             wanted = int(director_target)
         else:
             wanted = _reference_wanted_ms(timing_durations, index, base_clip_ms)
+            if candidate.get("director_reference_semantic_pacing"):
+                phase_target = int(candidate.get("director_reference_target_duration_ms") or wanted)
+                wanted = round((wanted + phase_target) / 2) if timing_durations else phase_target
         duration = int(candidate.get("duration_ms", 0) or 0)
         clip = _window(candidate, min(wanted, duration))
         if clip is not None:
