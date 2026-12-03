@@ -11,6 +11,69 @@ from core.processing import ProcessingError, check_cancelled
 from media.process import run_media
 
 
+MUSIC_ENGINE = "local-music-structure-v2"
+
+
+def _rhythm_structure(energies, positions_ms, duration_ms):
+    """Estimate a pulse from actual energy attacks; never synthesize beats."""
+    if len(energies) < 10 or max(energies, default=0.0) < 0.002:
+        return {"onsets_ms": [], "beat_points_ms": [], "beat_confidence": 0.0,
+                "beat_tempo_bpm": None, "phrase_candidates_ms": [],
+                "meter": None, "downbeats_ms": []}
+
+    peak = max(energies)
+    flux = [0.0] + [max(0.0, b - a) / peak
+                    for a, b in zip(energies, energies[1:])]
+    threshold = max(0.075, median(flux) * 4.0)
+    attacks = []
+    for i in range(1, len(flux)):
+        if flux[i] < threshold or flux[i] < flux[i - 1]:
+            continue
+        if i + 1 < len(flux) and flux[i] < flux[i + 1]:
+            continue
+        point = positions_ms[i]
+        if attacks and point - attacks[-1][0] < 100:
+            if flux[i] > attacks[-1][1]:
+                attacks[-1] = (point, flux[i])
+            continue
+        attacks.append((point, flux[i]))
+    onsets = [point for point, _ in attacks if 0 < point < duration_ms]
+    intervals = [b - a for a, b in zip(onsets, onsets[1:])]
+    plausible = [x for x in intervals if 333 <= x <= 1000]
+    tempo = None
+    confidence = 0.0
+    beats = []
+    if len(plausible) >= 3:
+        period = median(plausible)
+        matches = [abs(x - period) <= max(45, period * 0.10) for x in intervals]
+        confidence = sum(matches) / max(1, len(intervals))
+        if confidence >= 0.65:
+            tempo = round(60000.0 / period, 1)
+            beats = sorted({p for i, good in enumerate(matches) if good
+                            for p in (onsets[i], onsets[i + 1])})
+
+    # Sparse sustained energy shifts, not asserted bars/downbeats.
+    step = max(1, int(round(1500 / max(1, positions_ms[1] - positions_ms[0]))))
+    prefix = [0.0]
+    for value in energies:
+        prefix.append(prefix[-1] + value / peak)
+    changes = []
+    for i in range(step, len(energies) - step, max(1, step // 5)):
+        before = (prefix[i] - prefix[i - step]) / step
+        after = (prefix[i + step] - prefix[i]) / step
+        if abs(after - before) >= 0.14:
+            changes.append((positions_ms[i], abs(after - before)))
+    phrases = []
+    for point, strength in sorted(changes, key=lambda row: -row[1]):
+        if 4000 <= point <= duration_ms - 4000 and all(
+                abs(point - old) >= 6000 for old in phrases):
+            phrases.append(point)
+    return {"onsets_ms": onsets, "beat_points_ms": beats,
+            "beat_confidence": round(confidence, 3), "beat_tempo_bpm": tempo,
+            "phrase_candidates_ms": sorted(phrases), "meter": None,
+            "downbeats_ms": []}
+
+
 class MusicAnalyzer:
     """Local music structure analyzer used by wedding/reference editing.
 
@@ -103,6 +166,9 @@ class MusicAnalyzer:
             bytes_per_window = samples_per_window * channels * sample_width
             energies = []
             positions_ms = []
+            rhythm_energies = []
+            rhythm_positions = []
+            rhythm_window = max(1, int(sample_rate * 0.020))
             frame_cursor = 0
 
             while True:
@@ -124,6 +190,11 @@ class MusicAnalyzer:
                     values_for_rms = mono
                 else:
                     values_for_rms = values
+
+                for offset in range(0, len(values_for_rms), rhythm_window):
+                    part = values_for_rms[offset:offset + rhythm_window]
+                    rhythm_energies.append(math.sqrt(sum(float(v) * float(v) for v in part) / len(part)) / 32768.0)
+                    rhythm_positions.append(int(round((frame_cursor + offset) * 1000 / sample_rate)))
 
                 square_sum = sum(float(value) * float(value) for value in values_for_rms)
                 rms = math.sqrt(square_sum / max(1, len(values_for_rms))) / 32768.0
@@ -216,13 +287,17 @@ class MusicAnalyzer:
             }
         )
 
+        check_cancelled(cancel)
+        rhythm = _rhythm_structure(rhythm_energies, rhythm_positions, duration_ms)
+        check_cancelled(cancel)
         return {
-            "schema_version": "0.1",
-            "engine": "local-music-energy-v1",
+            "schema_version": "0.2",
+            "engine": MUSIC_ENGINE,
+            **rhythm,
             "duration_ms": duration_ms,
             "sample_rate": sample_rate,
             "analysis_window_ms": int(frame_ms),
-            "tempo_bpm_estimate": tempo,
+            "tempo_bpm_estimate": rhythm["beat_tempo_bpm"] or tempo,
             "energy_average": round(sum(normalized) / len(normalized), 4),
             "energy_peak_count": len(peaks),
             "energy_peaks": peaks,
