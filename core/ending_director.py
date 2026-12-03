@@ -1,5 +1,5 @@
 """Reserve a stable, emotionally meaningful last shot before duration trimming."""
-from core.best_shot_selector import candidate_selection_score
+from core.best_shot_selector import candidate_selection_score, is_usable_wedding_candidate
 from core.semantic_signals import BAD_ENDING, COUPLE, quality_risk, scores, strongest
 
 
@@ -10,6 +10,8 @@ class EndingDirector:
             return {"candidate":None,"reason":"semantic_analysis_unavailable","fallback":True}
         ranked = []
         for item in analyzed:
+            if not is_usable_wedding_candidate(item):
+                continue
             values = scores(item)
             risk = quality_risk(item)
             couple = strongest(values, COUPLE)
