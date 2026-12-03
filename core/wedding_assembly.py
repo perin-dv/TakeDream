@@ -6,6 +6,7 @@ from core.batch_visual_analysis import (
     BatchVisualAnalysisPipeline,
 )
 from core.deliverables import normalize_deliverable
+from core.best_shot_selector import is_usable_wedding_candidate, source_too_close
 from core.ending_director import EndingDirector
 from core.visual_semantics import VisualSemanticsPipeline, candidate_key
 from core.semantic_signals import build_semantic_director
@@ -408,7 +409,8 @@ def build_wedding_assembly_plan(
     max_clips = _max_clips(deliverable_type)
     timing_durations = _reference_durations(reference_timing)
 
-    candidates = _valid_candidates(batch_summary, library)
+    candidates = [item for item in _valid_candidates(batch_summary, library)
+                  if is_usable_wedding_candidate(item)]
     if not candidates:
         raise ProcessingError("Não há takes utilizáveis para montar o casamento.")
 
@@ -459,6 +461,7 @@ def build_wedding_assembly_plan(
             item
             for item in selected_candidates
             if candidate_key(item) != candidate_key(closing_candidate)
+            and not source_too_close(item, [closing_candidate], minimum_gap_ms=0)
         ]
         hold_ms = min(int(ending["hold_ms"]), target_ms)
         if isinstance(reference_timing, dict):
