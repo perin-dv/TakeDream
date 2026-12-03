@@ -29,9 +29,9 @@ from renderer.formats import (
 
 
 def _resolve_source(root, project):
-    source = Path(
-        project["source"]["original_path"]
-    )
+    # The assembly review plan is measured against the immutable base montage,
+    # never the first raw camera or the latest edited preview.
+    source = Path(project.get("review_source_path") or project["source"]["original_path"])
     if not source.is_absolute():
         source = root / source
     return source
