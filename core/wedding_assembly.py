@@ -67,7 +67,8 @@ def _safe_motion_bounds(candidate, raw_start, raw_end):
     safe_start = max(raw_start, min(safe_start, raw_end))
     safe_end = max(raw_start, min(safe_end, raw_end))
     if safe_end - safe_start < 500:
-        return raw_start, raw_end
+        # A short safe window must never restore known unsafe edges.
+        return safe_start, safe_start
     return safe_start, safe_end
 
 
@@ -426,7 +427,8 @@ def build_wedding_assembly_plan(
                     max(1500, int(phrases[-1].get("duration_ms", hold_ms))),
                 )
         closing_clip = _window(closing_candidate, hold_ms)
-        body_target_ms -= closing_clip["duration_ms"]
+        if closing_clip is not None:
+            body_target_ms -= closing_clip["duration_ms"]
 
     selected = []
     for index, candidate in enumerate(selected_candidates):
