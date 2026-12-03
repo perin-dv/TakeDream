@@ -345,6 +345,47 @@ def _expand_selected_clips(selected, target_ms, director_applied):
     return accumulated
 
 
+def _snap_selected_boundaries(clips, timing):
+    """Move adjacent cuts within safe source handles, preserving total duration."""
+    if not isinstance(timing, dict) or not timing.get("music_snap_enabled"):
+        return 0
+    points = sorted({int(p) for p in timing.get("cut_points_ms", [])
+                     if isinstance(p, (int, float))})
+    if not points:
+        return 0
+    cursor = 0
+    count = 0
+    for left, right in zip(clips, clips[1:]):
+        cursor += int(left["duration_ms"])
+        # Protect the reserved ending and any planned dialogue window.
+        if (left.get("ending_director_selected") or right.get("ending_director_selected")
+                or left.get("source_audio_role") == "dialogue"
+                or right.get("source_audio_role") == "dialogue"):
+            continue
+        point = min(points, key=lambda p: abs(p - cursor))
+        delta = point - cursor
+        if not delta or abs(delta) > 450:
+            continue
+        left_duration = int(left["duration_ms"]) + delta
+        right_duration = int(right["duration_ms"]) - delta
+        if min(left_duration, right_duration) < 850:
+            continue
+        left_end = int(left["end_ms"]) + delta
+        right_start = int(right["start_ms"]) + delta
+        if left_end > int(left["source_end_ms"]) or right_start < int(right["source_start_ms"]):
+            continue
+        left.update(end_ms=left_end, duration_ms=left_duration)
+        right.update(start_ms=right_start, duration_ms=right_duration)
+        cursor += delta
+        count += 1
+    cursor = 0
+    for clip in clips:
+        clip["timeline_start_ms"] = cursor
+        cursor += int(clip["duration_ms"])
+        clip["timeline_end_ms"] = cursor
+    return count
+
+
 def build_wedding_assembly_plan(
     project,
     library,
@@ -474,6 +515,7 @@ def build_wedding_assembly_plan(
         raise ProcessingError("A seleção automática não encontrou takes suficientes.")
 
     _apply_source_audio_policy(final_clips, project)
+    snapped_boundaries = _snap_selected_boundaries(final_clips, reference_timing)
 
     settings = project.get("review_settings") if isinstance(project.get("review_settings"), dict) else {}
     if settings.get("auto_zoom"):
@@ -533,6 +575,7 @@ def build_wedding_assembly_plan(
         "motion_trimmed_total_ms": motion_trimmed_ms,
         "continuous_motion_preserved_count": continuous_motion,
         "reference_timing_applied": bool(timing_durations),
+        "music_snapped_boundaries": snapped_boundaries,
         "reference_rhythm": (
             reference_timing.get("reference_rhythm")
             if isinstance(reference_timing, dict)
