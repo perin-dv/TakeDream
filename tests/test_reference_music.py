@@ -8,7 +8,7 @@ from struct import pack
 from core.music_pipeline import MusicAnalysisPipeline
 from core.project_manager import ProjectManager
 from editor.reference_style import build_reference_style_profile
-from media.music_analyzer import MusicAnalyzer
+from media.music_analyzer import MUSIC_ENGINE, MusicAnalyzer
 
 
 class _ToolsWithoutFFmpeg:
@@ -71,6 +71,31 @@ class MusicAnalyzerTests(unittest.TestCase):
         self.assertIsNotNone(result["tempo_bpm_estimate"])
         self.assertGreaterEqual(result["tempo_bpm_estimate"], 100)
         self.assertLessEqual(result["tempo_bpm_estimate"], 140)
+
+    def test_measured_pulse_and_no_fabricated_meter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "pulse.wav"
+            self._pulse_wav(path, duration_seconds=8.0)
+            result = MusicAnalyzer.analyze_wav(path)
+        self.assertEqual(result["engine"], MUSIC_ENGINE)
+        self.assertGreaterEqual(result["beat_confidence"], 0.65)
+        self.assertAlmostEqual(result["beat_tempo_bpm"], 120, delta=5)
+        self.assertTrue(result["beat_points_ms"])
+        self.assertIsNone(result["meter"])
+        self.assertEqual(result["downbeats_ms"], [])
+
+    def test_silence_does_not_create_rhythmic_structure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "silence.wav"
+            with wave.open(str(path), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(8000)
+                handle.writeframes(b"\x00\x00" * 16000)
+            result = MusicAnalyzer.analyze_wav(path)
+        self.assertEqual(result["onsets_ms"], [])
+        self.assertEqual(result["beat_points_ms"], [])
+        self.assertIsNone(result["beat_tempo_bpm"])
 
     def test_music_pipeline_reuses_cached_analysis(self):
         with tempfile.TemporaryDirectory() as temporary:
