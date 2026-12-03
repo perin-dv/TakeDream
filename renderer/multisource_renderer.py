@@ -312,6 +312,15 @@ class MultiSourceRenderer:
         labels = []
         slow_motion_rates = slow_motion_rates or [1.0 for _ in clips]
         dialogue_focus_indexes = set(dialogue_focus_indexes or [])
+        # Only confirmed, audible, normal-speed dialogue may drive the sidechain.
+        focus = {i for i in dialogue_focus_indexes if 0 <= i < len(clips)
+                 and audio_presence[i] and slow_motion_rates[i] >= 0.999}
+        music_ducking = bool(music_ducking and focus)
+        settings = audio_settings if isinstance(audio_settings, dict) else {}
+        try:
+            music_gain = max(0.0, min(1.0, float(settings.get("music_gain", 0.90))))
+        except (TypeError, ValueError):
+            music_gain = 0.90
 
         for index, clip in enumerate(clips):
             zoom = float(clip.get("zoom_scale", 1.0) or 1.0)
@@ -354,8 +363,8 @@ class MultiSourceRenderer:
 
             gain = _source_audio_gain(clip)
             if music_path:
-                if index in dialogue_focus_indexes:
-                    gain = max(gain, 1.05)
+                if index in focus:
+                    gain = max(gain, 1.0)
                 elif str(clip.get("source_audio_role") or "") == "dialogue":
                     gain = 0.0
             if rate < 0.999:
@@ -393,18 +402,25 @@ class MultiSourceRenderer:
             fade_start = max(0.0, total_seconds - 1.5)
 
             if music_ducking:
-                filters.append(
-                    f"[{base_audio}]volume=0.90,asplit=2[sourcea][duckkey]"
-                )
+                intervals = []
+                cursor = 0.0
+                for index, clip in enumerate(clips):
+                    end = cursor + int(clip["duration_ms"]) / 1000.0
+                    if index in focus:
+                        intervals.append(f"between(t,{cursor:.6f},{end:.6f})")
+                    cursor = end
+                gate = "+".join(intervals)
+                filters.append(f"[{base_audio}]volume=0.90,asplit=2[sourcea][duckraw]")
+                filters.append(f"[duckraw]volume='if({gate},1,0)':eval=frame[duckkey]")
                 filters.append(
                     f"[{music_index}:a:0]aresample=48000,"
                     "aformat=sample_fmts=fltp:channel_layouts=stereo,"
                     f"atrim=duration={total_seconds:.6f},asetpts=PTS-STARTPTS,"
-                    f"volume=0.40,afade=t=out:st={fade_start:.6f}:d=1.5[musicraw]"
+                    f"volume={music_gain:.3f},afade=t=out:st={fade_start:.6f}:d=1.5[musicraw]"
                 )
                 filters.append(
                     "[musicraw][duckkey]sidechaincompress="
-                    "threshold=0.018:ratio=10:attack=18:release=520[musica]"
+                    "threshold=0.06:ratio=4:attack=25:release=350[musica]"
                 )
             else:
                 filters.append(
@@ -414,12 +430,12 @@ class MultiSourceRenderer:
                     f"[{music_index}:a:0]aresample=48000,"
                     "aformat=sample_fmts=fltp:channel_layouts=stereo,"
                     f"atrim=duration={total_seconds:.6f},asetpts=PTS-STARTPTS,"
-                    f"volume=0.34,afade=t=out:st={fade_start:.6f}:d=1.5[musica]"
+                    f"volume={music_gain:.3f},afade=t=out:st={fade_start:.6f}:d=1.5[musica]"
                 )
 
             filters.append(
                 "[sourcea][musica]amix=inputs=2:duration=first:"
-                "dropout_transition=2:normalize=0[outa]"
+                "dropout_transition=2:normalize=0,alimiter=limit=0.95:level=false[outa]"
             )
 
         return ";\n".join(filters)
@@ -561,10 +577,14 @@ class MultiSourceRenderer:
             self.last_dialogue_director_reason = dialogue_result.get("reason")
             self.last_dialogue_text = dialogue_result.get("dialogue_text")
             selected_index = dialogue_result.get("selected_index")
-            if isinstance(selected_index, int) and 0 <= selected_index < len(clips):
+            if (dialogue_result.get("reason") == "selected"
+                    and str(dialogue_result.get("dialogue_text") or "").strip()
+                    and isinstance(selected_index, int)
+                    and 0 <= selected_index < len(clips)
+                    and audio_presence[selected_index]):
                 dialogue_focus = {selected_index}
-            else:
-                dialogue_focus = _dialogue_focus_indexes(clips, audio_presence)
+            # A visual vow candidate is not evidence of speech. Keep music intact
+            # when transcription is unavailable, weak, or empty.
 
         # O diretor de voz roda primeiro. Assim um take escolhido para votos nunca
         # é transformado em slow motion, e os dois efeitos não brigam pelo áudio.
@@ -589,7 +609,7 @@ class MultiSourceRenderer:
         temporary_output = Path(temporary_name)
 
         expected_duration_ms = sum(int(clip["duration_ms"]) for clip in clips)
-        ducking_enabled = bool(resolved_music)
+        ducking_enabled = bool(resolved_music and dialogue_focus)
 
         def write_graph(use_ducking):
             graph_path.write_text(
