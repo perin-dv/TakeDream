@@ -5,7 +5,7 @@ import re
 import unicodedata
 from statistics import median
 
-from core.best_shot_selector import candidate_selection_score
+from core.best_shot_selector import candidate_selection_score, is_usable_wedding_candidate, source_too_close
 from core.wedding_semantics import STORY_SECTIONS, enrich_story_candidate
 from core.semantic_signals import PHASE_SLOTS, repetition_penalty, slot_score
 
@@ -364,9 +364,14 @@ def _pick_candidate(
     semantic_slot=None,
     selected_semantics=(),
 ):
-    available = [item for item in pool if _candidate_key(item) not in used]
+    available = [item for item in pool if _candidate_key(item) not in used
+                 and not source_too_close(item, selected_semantics, minimum_gap_ms=0)]
     if not available:
         return None
+    matching = [item for item in available if item.get("visual_semantics")
+                and slot_score(item, semantic_slot) >= 0.25]
+    if matching:
+        available = matching
 
     ranked = []
     for item in available:
@@ -392,8 +397,7 @@ def _pick_candidate(
 def _phase_pool(enriched, phase, asset_order):
     semantic_slot = PHASE_SLOTS.get(phase.get("key"), phase.get("key"))
     semantic = [item for item in enriched if item.get("visual_semantics") and slot_score(item, semantic_slot) >= 0.25]
-    if semantic:
-        return sorted(semantic, key=lambda item: slot_score(item, semantic_slot), reverse=True)
+    semantic = sorted(semantic, key=lambda item: slot_score(item, semantic_slot), reverse=True)
     allowed = set(phase.get("story_sections") or [])
     preferred = [
         item for item in enriched
@@ -422,9 +426,12 @@ def _phase_pool(enriched, phase, asset_order):
         preferred = sorted(preferred, key=lambda item: _source_order(item, asset_order))
         soft_fallback = sorted(soft_fallback, key=lambda item: _source_order(item, asset_order))
 
-    return preferred + [item for item in soft_fallback if item not in preferred] + [
+    fallback = preferred + [item for item in soft_fallback if item not in preferred] + [
         item for item in band_all if item not in preferred and item not in soft_fallback
     ]
+    # Keep alternatives available when the semantic pool is exhausted. Strong
+    # conflicting labels remain penalized by slot scoring and chronology.
+    return semantic + [item for item in fallback if item not in semantic]
 
 
 def _decorate_candidate(candidate, phase, asset_order):
@@ -453,7 +460,7 @@ def arrange_candidates_by_reference(candidates, assets, director, max_clips):
     enriched = [
         enrich_story_candidate(dict(item))
         for item in candidates or []
-        if isinstance(item, dict)
+        if isinstance(item, dict) and is_usable_wedding_candidate(item)
     ]
     asset_order = _source_order_map(assets)
     used = set()
