@@ -8,7 +8,7 @@ from core.project_manager import ProjectManager
 from core.storage import read_json, write_json
 from editor.reference_style import build_reference_style_profile
 from media.ffmpeg_tools import FFmpegTools
-from media.music_analyzer import MusicAnalyzer
+from media.music_analyzer import MUSIC_ENGINE, MusicAnalyzer
 from media.visual_analyzer import VisualAnalyzer
 
 
@@ -65,6 +65,8 @@ class ReferenceAnalysisPipeline:
                 and manifest.get("fingerprint") == fingerprint
                 and isinstance(cached_style, dict)
                 and cached_style.get("engine") == "reference-rhythm-v2"
+                and isinstance(cached_music, dict)
+                and cached_music.get("engine") == MUSIC_ENGINE
             ):
                 progress(100)
                 stage("Referencia ja analisada. Reutilizando DNA de edicao V2.")
@@ -113,7 +115,7 @@ class ReferenceAnalysisPipeline:
         except ProcessingError as error:
             music_profile = {
                 "schema_version": "0.1",
-                "engine": "local-music-energy-v1",
+                "engine": MUSIC_ENGINE,
                 "available": False,
                 "error": str(error),
             }
