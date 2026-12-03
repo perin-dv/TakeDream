@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from core.assembly_quality import inspect_assembly
+from core.global_edit_planner import fit_story_budget
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -26,7 +27,7 @@ from core.wedding_story import (
     STORY_ORDER,
     build_story_candidate_plan,
 )
-from editor.edit_plan import build_edit_plan
+from editor.edit_plan import build_assembly_review_plan
 from editor.reference_mapping import map_reference_timing
 from media.ffmpeg_tools import FFmpegTools
 from media.visual_analyzer import SCENE_ENGINE
@@ -497,6 +498,10 @@ def build_wedding_assembly_plan(
         raise ProcessingError("O Wedding Story Builder não encontrou takes suficientes.")
 
     _expand_selected_clips(selected, body_target_ms, director_applied)
+    planner_report = {"removed_takes": 0, "trimmed_ms": 0}
+    if director_applied or any(clip.get("director_phase") for clip in selected):
+        phases = (reference_story_director or {}).get("phases", [])
+        selected, planner_report = fit_story_budget(selected, body_target_ms, phases)
 
     timeline_ms = 0
     final_clips = []
@@ -549,7 +554,8 @@ def build_wedding_assembly_plan(
     )
 
     return {
-        "schema_version": "0.7",
+        "schema_version": "0.8",
+        "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
         "ending_director": {key: value for key, value in ending.items() if key != "candidate"},
         "visual_semantics_applied": any(clip.get("visual_semantics") for clip in final_clips),
         "profile": "Casamento",
@@ -808,12 +814,7 @@ class WeddingAssemblyPipeline:
 
         check_cancelled(cancel)
         duration_ms = int(plan["estimated_duration_ms"])
-        edit_plan = build_edit_plan(
-            duration_ms,
-            "Casamento",
-            project.get("style", "Highlight"),
-            {"silences": []},
-        )
+        edit_plan = build_assembly_review_plan(plan, project.get("style", "Highlight"))
         write_json(root / "decisions/edit_plan.json", edit_plan)
 
         relative_output = str(rendered.relative_to(root)).replace("\\", "/")
