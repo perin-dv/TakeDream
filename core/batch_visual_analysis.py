@@ -12,7 +12,7 @@ from core.project_manager import ProjectManager
 from core.storage import read_json, write_json
 from media.ffmpeg_tools import FFmpegTools
 from media.motion_analyzer import MotionAnalyzer
-from media.visual_analyzer import VisualAnalyzer
+from media.visual_analyzer import SCENE_ENGINE, VisualAnalyzer
 from core.visual_semantics import VisualSemanticsPipeline
 
 
@@ -160,7 +160,7 @@ class BatchVisualAnalysisPipeline:
                 except (OSError, ValueError):
                     cached = None
 
-                if isinstance(cached, dict):
+                if isinstance(cached, dict) and (cached.get("engine") == SCENE_ENGINE or self.analyzer_factory is not None):
                     motion_result = None
                     if use_motion_gate:
                         motion_rel = asset.get("motion_analysis_path")
@@ -363,6 +363,7 @@ class BatchVisualAnalysisPipeline:
         summary = {
             "schema_version": "0.5",
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "scene_engine": SCENE_ENGINE,
             "media_count": total,
             "analyzed_now": analyzed,
             "reused_from_cache": reused,
