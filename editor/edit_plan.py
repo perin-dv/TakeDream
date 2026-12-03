@@ -205,3 +205,23 @@ def kept_segments(plan):
         for segment in plan["segments"]
         if segment["action"] == "keep"
     ]
+
+
+def build_assembly_review_plan(assembly, style="Highlight"):
+    """Expose each rendered take as a non-destructive editable segment.
+
+    Coordinates refer to the immutable assembly base video, not a raw camera.
+    The raw-source mapping remains in wedding_assembly_plan.json.
+    """
+    duration = int(assembly["estimated_duration_ms"])
+    plan = build_edit_plan(duration, assembly.get("profile", "Casamento"), style, {"silences": []})
+    plan["segments"] = [
+        {"start_ms": int(clip["timeline_start_ms"]),
+         "end_ms": int(clip["timeline_end_ms"]), "action": "keep",
+         "reason": "automatic_assembly_take",
+         "assembly_take_index": index,
+         "source_filename": clip.get("filename")}
+        for index, clip in enumerate(assembly["clips"])
+    ]
+    plan["source_kind"] = "assembly_base"
+    return validate_edit_plan(plan)
