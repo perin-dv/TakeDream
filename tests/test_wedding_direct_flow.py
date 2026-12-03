@@ -184,7 +184,34 @@ class WeddingDirectFlowTests(unittest.TestCase):
 
         self.assertIn("anullsrc=r=48000:cl=stereo:d=2.000000[a0]", graph)
         self.assertIn("volume=1.000[a1]", graph)
+        self.assertNotIn("sidechaincompress", graph)
+        self.assertIn("volume=0.900", graph)
+
+    def test_confirmed_dialogue_enables_gated_ducking(self):
+        renderer = MultiSourceRenderer(None)
+        graph = renderer._build_graph(
+            [
+                {"duration_ms": 2000, "source_audio_gain": 0.0},
+                {"duration_ms": 3000, "source_audio_role": "dialogue",
+                 "source_audio_gain": 1.0},
+            ],
+            1920, 1080, [True, True], {"music_gain": 0.85},
+            music_path="trilha.mp3", dialogue_focus_indexes={1},
+        )
         self.assertIn("sidechaincompress", graph)
+        self.assertIn("between(t,2.000000,5.000000)", graph)
+        self.assertIn("volume=0.850", graph)
+        self.assertIn("alimiter=limit=0.95:level=false", graph)
+
+    def test_visual_dialogue_without_confirmation_stays_muted(self):
+        renderer = MultiSourceRenderer(None)
+        graph = renderer._build_graph(
+            [{"duration_ms": 3000, "source_audio_role": "dialogue",
+              "source_audio_gain": 1.0}],
+            1920, 1080, [True], None, music_path="trilha.mp3",
+        )
+        self.assertIn("anullsrc=r=48000:cl=stereo:d=3.000000[a0]", graph)
+        self.assertNotIn("sidechaincompress", graph)
 
 
 if __name__ == "__main__":
