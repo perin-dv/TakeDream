@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from core.assembly_quality import inspect_assembly
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -12,7 +13,7 @@ from core.visual_semantics import VisualSemanticsPipeline, candidate_key
 from core.semantic_signals import build_semantic_director
 from core.media_library import asset_from_path, load_media_library
 from core.music_pipeline import MusicAnalysisPipeline
-from core.processing import ProcessingError, check_cancelled
+from core.processing import ProcessingCancelled, ProcessingError, check_cancelled
 from core.project_manager import ProjectManager
 from core.reference_pipeline import ReferenceAnalysisPipeline
 from core.reference_story_director import (
@@ -734,7 +735,14 @@ class WeddingAssemblyPipeline:
             reference_timing=reference_timing,
             reference_story_director=reference_story_director,
         )
+        quality_path = root / "analysis/assembly_quality.json"
+        quality = inspect_assembly(plan)
+        plan["quality_control"] = quality
+        write_json(quality_path, quality)
         write_json(root / WEDDING_ASSEMBLY_PLAN_PATH, plan)
+        if not quality["passed"]:
+            codes = ", ".join(sorted({item["code"] for item in quality["errors"]}))
+            raise ProcessingError(f"Montagem inválida antes de renderizar: {codes}")
 
         destination = root / WEDDING_ASSEMBLY_OUTPUT
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -773,7 +781,25 @@ class WeddingAssemblyPipeline:
             "last_dialogue_director_reason",
             None,
         )
+        check_cancelled(cancel)
+        try:
+            rendered_metadata = self.tools.probe(rendered, cancel=cancel)
+        except ProcessingCancelled:
+            raise
+        except Exception as error:
+            rendered_metadata = None
+            probe_error = str(error)
+        else:
+            probe_error = None
+        quality = inspect_assembly(plan, rendered_metadata)
+        if probe_error:
+            quality["warnings"].append({"code": "render_probe_failed", "reason": probe_error})
+        plan["quality_control"] = quality
+        write_json(quality_path, quality)
         write_json(root / WEDDING_ASSEMBLY_PLAN_PATH, plan)
+        if not quality["passed"]:
+            codes = ", ".join(sorted({item["code"] for item in quality["errors"]}))
+            raise ProcessingError(f"Controle de qualidade identificou problemas: {codes}")
 
         check_cancelled(cancel)
         duration_ms = int(plan["estimated_duration_ms"])
