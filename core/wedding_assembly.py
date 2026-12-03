@@ -349,8 +349,8 @@ def _snap_selected_boundaries(clips, timing):
     """Move adjacent cuts within safe source handles, preserving total duration."""
     if not isinstance(timing, dict) or not timing.get("music_snap_enabled"):
         return 0
-    points = sorted({int(p) for p in timing.get("cut_points_ms", [])
-                     if isinstance(p, (int, float))})
+    markers = timing.get("music_edit_points_ms", timing.get("cut_points_ms", []))
+    points = sorted({int(p) for p in markers if isinstance(p, (int, float))})
     if not points:
         return 0
     cursor = 0
