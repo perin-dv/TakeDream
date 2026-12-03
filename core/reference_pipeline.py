@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from core.processing import ProcessingError, check_cancelled
+from core.processing import ProcessingCancelled, ProcessingError, check_cancelled
+from core.reference_semantics import REFERENCE_SEMANTIC_ENGINE, analyze_reference_semantics
+from media.semantic_vision import CLIPVisionModel
 from core.project_manager import ProjectManager
 from core.storage import read_json, write_json
 from editor.reference_style import build_reference_style_profile
@@ -46,6 +48,7 @@ class ReferenceAnalysisPipeline:
         if not reference.exists() or not reference.is_file():
             raise ProcessingError("O video de referencia nao foi encontrado.")
 
+        semantic_model = CLIPVisionModel() if project.get("profile") == "Casamento" else None
         fingerprint = _fingerprint(reference)
         manifest_path = root / REFERENCE_MANIFEST_PATH
         style_path = root / REFERENCE_STYLE_PATH
@@ -68,6 +71,11 @@ class ReferenceAnalysisPipeline:
                 and cached_style.get("scene_engine") == SCENE_ENGINE
                 and isinstance(cached_music, dict)
                 and cached_music.get("engine") == MUSIC_ENGINE
+                and (semantic_model is None or (
+                    (cached_style.get("reference_semantics") or {}).get("engine") == REFERENCE_SEMANTIC_ENGINE
+                    and (cached_style.get("reference_semantics") or {}).get("available") is True
+                    and (cached_style.get("reference_semantics") or {}).get("model") == semantic_model.identity
+                ))
             ):
                 progress(100)
                 stage("Referencia ja analisada. Reutilizando DNA de edicao V2.")
@@ -112,7 +120,7 @@ class ReferenceAnalysisPipeline:
                 reference,
                 cancel=cancel,
                 stage=stage,
-                progress=lambda value: progress(58 + int(max(0, min(100, value)) * 0.35)),
+                progress=lambda value: progress(58 + int(max(0, min(100, value)) * 0.17)),
             )
         except ProcessingError as error:
             music_profile = {
@@ -122,6 +130,23 @@ class ReferenceAnalysisPipeline:
                 "error": str(error),
             }
 
+        if semantic_model is not None:
+            stage("Aprendendo os momentos e a cadência visual da referência...")
+            try:
+                style_profile["reference_semantics"] = analyze_reference_semantics(
+                    reference, style_profile, self.tools.ffmpeg_path,
+                    model=semantic_model, cancel=cancel,
+                    progress=lambda value: progress(75 + int(value * 0.24)),
+                )
+            except ProcessingCancelled:
+                raise
+            except ProcessingError as error:
+                style_profile["reference_semantics"] = {
+                    "engine": REFERENCE_SEMANTIC_ENGINE, "available": False,
+                    "model": semantic_model.identity, "error": str(error),
+                }
+                stage("Semântica da referência indisponível; usando ritmo medido.")
+        check_cancelled(cancel)
         write_json(style_path, style_profile)
         write_json(music_path, music_profile)
         manifest = {
@@ -148,7 +173,7 @@ class ReferenceAnalysisPipeline:
         )
 
         progress(100)
-        stage("DNA V2 da referencia pronto para o Reference Story Director.")
+        stage("DNA da referencia pronto para o Reference Story Director.")
         return {
             "reference_style": style_profile,
             "reference_music": music_profile,
