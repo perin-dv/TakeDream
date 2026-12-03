@@ -55,3 +55,16 @@ python -m pip check
 Se FFprobe/FFmpeg for bloqueado, registrar o erro e não contornar controles de segurança do Windows. Não afirmar que os testes foram aprovados antes de executá-los.
 
 Próximo incremento: baseline e Music DNA V2 / política de mixagem, condicionado à auditoria das chamadas e regressões existentes. Não fazer merge na main.
+
+
+## Progresso de implementação nesta branch
+
+- Mixagem: ganho musical padrão aumentado, sidechain condicionado à fala transcrita, compressão menos agressiva, limitador final. Teste de loudness e áudio real ainda necessário.
+- Music DNA: ataques medidos em janelas curtas, estimativa de pulso com confiança e mudanças sustentadas de energia. Não inventa compasso/downbeat; rastreamento preciso e tempo variável ainda não validados.
+- Scene Detection V2: valida excursões breves de brilho por comparação de três amostras reais em escala de cinza; descarta apenas pares com retorno visual semelhante. Limite de 40 pares por arquivo, preserva cortes em caso de erro. Dissolves e movimento complexo continuam lacunas.
+- Seleção: gate técnico no diretor de referência, bloqueio de sobreposição no mesmo asset, fallback quando pool semântico acaba, reserva do encerramento sem sobreposição.
+- Reference DNA: análise local de até 18 cenas de referência, com três frames por cena usando CLIP existente, cache por modelo, evidência de cadência por slot somente com duas ou mais amostras. Usa a cadência medida em durações da montagem. Não prova ações, identidade ou narrativa completa.
+- Controle de qualidade estrutural: análise de limites fonte, duração, sobreposição, chicotes, timeline, encerramento e metadados do MP4. Salva analysis/assembly_quality.json antes/depois de renderizar. Falhas estruturais impedem aprovação automática. Probe indisponível é registrado, não equivale a sucesso de validação de MP4.
+- Testes adicionados para flashes, seleção técnica, sobreposição, semântica de referência, música e controle estrutural. Ainda não executados nesta rodada.
+
+Permanecem pendentes: compreensão temporal robusta, otimização global de orçamento por fase, timeline multitrack/editabilidade e equivalência export, autocorreção editorial com avaliação visual do render, perfil independente de 15 anos e validação integrada em Windows e com mídias reais. Não há merge até revisão final.
