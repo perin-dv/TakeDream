@@ -115,6 +115,10 @@ PROFILE_DEFINITIONS = (
         "Vídeo corporativo com acabamento limpo e ritmo controlado.",
     ),
     ProfileDefinition(
+        "15 Anos", ("Highlight", "Cinematográfico", "Emocional"),
+        "Debutante, família, entrada, valsa e festa com narrativa emocional.",
+    ),
+    ProfileDefinition(
         "Casamento",
         (
             "Highlight",
@@ -425,6 +429,11 @@ _RULES = {
 
 def get_edit_rules(profile, style):
     key = (_normalize(profile), _normalize(style))
+    if key[0] == "15 anos":
+        from dataclasses import replace
+        original = _RULES.get(("casamento", key[1]))
+        if original is not None:
+            return replace(original, profile="15 Anos")
 
     try:
         return _RULES[key]
