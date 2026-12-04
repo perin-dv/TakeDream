@@ -118,7 +118,7 @@ class AutoEditPipeline:
         # a biblioteca real e não apenas o campo media_count do project.json,
         # pois projetos antigos/stale podiam voltar ao pipeline de uma única
         # mídia e renderizar só ~20-30 segundos do primeiro arquivo.
-        if project.get("profile") == "Casamento" and media_count > 1:
+        if project.get("profile") in ("Casamento", "15 Anos") and media_count > 1:
             if int(project.get("media_count", 1) or 1) != media_count:
                 self.manager.update_processing(
                     root,
@@ -128,7 +128,7 @@ class AutoEditPipeline:
                 _, project = self.manager.load_project(root)
 
             stage(
-                f"Preparando montagem multi-vídeo do casamento com {media_count} mídias..."
+                f"Preparando montagem multi-vídeo do evento com {media_count} mídias..."
             )
             progress(1)
             return WeddingAssemblyPipeline(
