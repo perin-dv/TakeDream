@@ -4,10 +4,11 @@ from statistics import median
 
 from core.processing import ProcessingError, check_cancelled
 from core.semantic_signals import SLOT_TAGS, strongest
+from core.debutante_story import PHASES
 from core.visual_semantics import extract_frames
 from media.semantic_vision import CLIPVisionModel
 
-REFERENCE_SEMANTIC_ENGINE = "reference-semantic-v1"
+REFERENCE_SEMANTIC_ENGINE = "reference-semantic-v2"
 
 
 def analyze_reference_semantics(path, style, ffmpeg_path, *, model=None,
@@ -29,8 +30,9 @@ def analyze_reference_semantics(path, style, ffmpeg_path, *, model=None,
             frames, times = frame_extractor(item, directory, ffmpeg_path, cancel=cancel)
             result = model.analyze(frames, cancel=cancel)
         values = result.get("scores") or {}
+        slots = {key: tags for key, _, tags, _ in PHASES} if getattr(model, "profile", "Casamento") == "15 Anos" else SLOT_TAGS
         support = {slot: round(strongest(values, tags), 4)
-                   for slot, tags in SLOT_TAGS.items()}
+                   for slot, tags in slots.items()}
         samples.append({
             "start_ms": int(scene["start_ms"]), "end_ms": int(scene["end_ms"]),
             "duration_ms": int(scene["duration_ms"]), "frame_times_ms": times,
