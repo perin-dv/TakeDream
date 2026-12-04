@@ -432,6 +432,7 @@ class BatchVisualAnalysisPipeline:
                     "quality_label": quality.get("label"),
                     "quality_sampled": quality.get("sampled"),
                     "sharpness_score": quality.get("sharpness_score"),
+                    "quality_metric": quality.get("quality_metric"),
                     "motion_classification": motion.get("classification"),
                     "motion_confidence": motion.get("confidence", 0.0),
                     "motion_median": motion.get("median_motion"),
