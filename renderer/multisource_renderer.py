@@ -502,6 +502,7 @@ class MultiSourceRenderer:
         progress=lambda value: None,
         stage=lambda text: None,
         prefer_hardware=True,
+        event_profile="Casamento",
     ):
         check_cancelled(cancel)
         if not self.tools.ffmpeg_path:
@@ -555,7 +556,7 @@ class MultiSourceRenderer:
         dialogue_focus = set()
         self.last_dialogue_text = None
         self.last_dialogue_director_reason = None
-        if resolved_music:
+        if resolved_music and event_profile == "Casamento":
             try:
                 project_root = destination.parent.parent
                 dialogue_result = WeddingDialogueDirector(self.tools).apply(
