@@ -513,7 +513,7 @@ def build_wedding_assembly_plan(
                 )
         if editorial_v5:
             final_phase = next(p for p in reference_story_director["phases"] if p["key"] == "finale")
-            hold_ms = min(hold_ms, max(2500, final_phase["budget_ms"]))
+            hold_ms = min(hold_ms, max(3000, final_phase["budget_ms"]))
         closing_clip = _window(closing_candidate, hold_ms)
         if closing_clip is not None:
             body_target_ms -= closing_clip["duration_ms"]
