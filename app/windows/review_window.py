@@ -1711,7 +1711,10 @@ class ReviewWindow(QMainWindow):
             from core.cinematic_effects import LOOKS, SPEEDS
             labels = [f"{i+1:03d} | {c.get('filename') or c.get('path')} | {c.get('director_phase_label') or c.get('story_section')} | {c['duration_ms']/1000:.1f}s | {LOOKS.get(c.get('cinematic_look', 'natural'), 'Natural')} | {SPEEDS.get(c.get('cinematic_speed', 'auto'), 'Auto')}"
                       for i,c in enumerate(clips)]
-            chosen, ok = QInputDialog.getItem(self, "Take original", "Escolha o take:", labels, 0, False)
+            selected = self.timeline.selected_index()
+            initial = self.plan["segments"][selected].get("assembly_take_index", 0) if isinstance(selected, int) and 0 <= selected < len(self.plan["segments"]) else 0
+            initial = max(0, min(int(initial), len(labels)-1))
+            chosen, ok = QInputDialog.getItem(self, "Take original", "Escolha o take:", labels, initial, False)
             if not ok:
                 return
             index = labels.index(chosen)
