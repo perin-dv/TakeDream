@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -46,6 +47,7 @@ from app.widgets.timeline_widget import TimelineWidget
 from core.content_pipeline import load_content_analysis
 from core.edit_pipeline import load_edit_state
 from core.project_manager import ProjectManager
+from core.storage import read_json
 from core.render_settings import normalize_render_settings
 from media.thumbnails import load_thumbnail_manifest
 from media.waveform import load_or_create_waveform
@@ -362,6 +364,10 @@ class ReviewWindow(QMainWindow):
         toolbar.addWidget(self.split_button)
         toolbar.addWidget(self.remove_selected_button)
         toolbar.addWidget(self.restore_button)
+        self.raw_take_button = QPushButton("Editar take")
+        self.raw_take_button.setVisible(bool(self.project_data.get("wedding_assembly_plan_path")))
+        self.raw_take_button.clicked.connect(self._edit_raw_take)
+        toolbar.addWidget(self.raw_take_button)
         toolbar.addStretch(1)
 
         zoom_minus = QLabel("−")
@@ -1693,7 +1699,54 @@ class ReviewWindow(QMainWindow):
             and not self._dirty
         )
 
-    def _start_worker(self, mode):
+    def _edit_raw_take(self):
+        if self.worker is not None:
+            return
+        if self._dirty or any(s.get("action") != "keep" for s in self.plan["segments"]):
+            QMessageBox.warning(self, "Edição de take", "Salve ou restaure os cortes manuais antes de alterar a montagem bruta.")
+            return
+        try:
+            assembly = read_json(self.project_dir / "decisions/wedding_assembly_plan.json")
+            clips = assembly["clips"]
+            labels = [f"{i+1:03d} | {c.get('filename') or c.get('path')} | {c.get('director_phase_label') or c.get('story_section')} | {c['duration_ms']/1000:.1f}s"
+                      for i,c in enumerate(clips)]
+            chosen, ok = QInputDialog.getItem(self, "Take original", "Escolha o take:", labels, 0, False)
+            if not ok:
+                return
+            index = labels.index(chosen)
+            options = ["Mover para outra posição", "Substituir por take analisado"]
+            action, ok = QInputDialog.getItem(self, "Editar montagem", "Operação:", options, 0, False)
+            if not ok:
+                return
+            if action == options[0]:
+                number, ok = QInputDialog.getInt(self, "Nova posição", "Posição na montagem:", index+1, 1, len(clips))
+                if not ok or number == index+1:
+                    return
+                operation = {"kind": "move", "index": index, "new_index": number-1}
+            else:
+                from core.assembly_revision import replace_take
+                batch = read_json(self.project_dir / "analysis/batch_visual_analysis.json")
+                alternatives = []
+                for i,candidate in enumerate(batch.get("best_take_candidates") or []):
+                    try:
+                        replace_take(assembly, index, candidate)
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    alternatives.append((i, f"{i+1:04d} | {candidate.get('filename') or candidate.get('path')} | {candidate.get('start_ms',0)/1000:.1f}s"))
+                if not alternatives:
+                    QMessageBox.information(self, "Editar take", "Não há alternativa segura com duração suficiente.")
+                    return
+                names = [name for _, name in alternatives]
+                choice, ok = QInputDialog.getItem(self, "Substituir take", "Material analisado:", names, 0, False)
+                if not ok:
+                    return
+                operation = {"kind": "replace", "index": index, "candidate_index": alternatives[names.index(choice)][0]}
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            QMessageBox.warning(self, "Editar take", str(error))
+            return
+        self._start_worker("assembly_revision", assembly_operation=operation)
+
+    def _start_worker(self, mode, assembly_operation=None):
         if self.worker is not None:
             return
 
@@ -1737,6 +1790,10 @@ class ReviewWindow(QMainWindow):
                 ),
                 parent=self,
             )
+
+        elif mode == "assembly_revision":
+            self.status_label.setText("Reconstruindo a montagem original...")
+            self.worker = ReviewWorker(self.project_dir, mode, assembly_operation=assembly_operation, parent=self)
 
         elif mode == "content":
             self.status_label.setText(
@@ -1817,6 +1874,10 @@ class ReviewWindow(QMainWindow):
             self.redo_stack.clear()
 
             self.timeline.set_plan(self.plan)
+            if result.get("assembly_revised"):
+                _, self.project_data = self.project_manager.load_project(self.project_dir)
+                self.content_analysis = load_content_analysis(self.project_dir)
+                self.timeline.set_content_analysis(self.content_analysis)
             self.selection_label.setText(
                 "Nova prévia gerada com os ajustes."
             )
@@ -1909,6 +1970,7 @@ class ReviewWindow(QMainWindow):
 
     def _set_processing_controls(self, enabled):
         self.play_button.setEnabled(enabled)
+        self.raw_take_button.setEnabled(enabled)
         self.position_slider.setEnabled(enabled)
         self.open_video_button.setEnabled(enabled)
         self.open_folder_button.setEnabled(enabled)
