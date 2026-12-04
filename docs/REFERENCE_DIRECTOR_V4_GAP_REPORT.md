@@ -88,3 +88,12 @@ Limites: não há substituição/reordenação de fontes brutas diretamente pela
 - Speed ramp is a continuous 0.6x to 1x time map, music-priority clips only, at least 59 FPS, preserving planned output duration. Slow motion requires at least 47 FPS. Dialogue and reserved ending protected from manual speed changes.
 - White fade is an approximation of light leak, not an optical overlay. No automatic inference of LUT, grain, ramp or cross-dissolve from reference. Manual revision rerenders original clips and retains previous base; pending manual removals must be restored first.
 - Six regression tests added; full Windows suite and real media verification pending. No merge.
+
+
+### Color Matching Director V1
+
+- Separate technical correction from creative look; match sampled near-neutral pixels in final selected takes, grouped by narrative phase and light band, with conservative bounds and no correction without sufficient evidence.
+- Three sampled frames per selected take, cached by source fingerprint and time interval; does not rerun CLIP or invalidate its cache.
+- Review button Color Director: all takes, same verified camera ID or same source file, same narrative block, selected take. Temperature, tint, exposure/brightness, contrast, saturation; auto match on/off; preserve or override existing look. Manual corrections use absolute slider values, not cumulative filters.
+- Source files preserved. New preview rendered from original cuts; requires no pending manual removals. No live GPU preview or guaranteed camera calibration. Same camera across files requires existing explicit camera ID; otherwise scope is same file.
+- Seven additional unit tests added. Real-media validation and full Windows regression run remain pending. Do not merge until validated.
