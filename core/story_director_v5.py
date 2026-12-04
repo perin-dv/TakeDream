@@ -207,6 +207,31 @@ def select_story(candidates, director, body_target_ms, max_clips, reserved=None)
             changed=pick(phase,room) or changed
         if not changed:
             break
+    # If diversity limits exhaust the pool, allow existing stable shots to
+    # breathe a little longer, within source handles and chapter ceilings.
+    # Never stretch playback or duplicate a take just to fill the target.
+    while total<body_target_ms:
+        changed=False
+        for phase in phases:
+            key=phase["key"]
+            room=min(body_target_ms-total,round(phase["budget_ms"]*1.25)-times[key])
+            if room<=0:
+                continue
+            for item in buckets[key]:
+                current=item["director_target_duration_ms"]
+                ceiling=min(safe_duration(item),round(phase["target_shot_ms"]*1.35))
+                extra=min(room,ceiling-current,500)
+                if extra<=0:
+                    continue
+                item["director_target_duration_ms"]+=extra
+                times[key]+=extra
+                total+=extra
+                room-=extra
+                changed=True
+                if room<=0:
+                    break
+        if not changed:
+            break
     output=[item for p in phases for item in buckets[p["key"]]]
     return output, {"engine":ENGINE,"eligible_by_section":{k:len(v) for k,v in pools.items()},
                     "allocated_ms":dict(times),"body_shortfall_ms":max(0,body_target_ms-total),
