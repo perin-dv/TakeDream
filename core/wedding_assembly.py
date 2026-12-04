@@ -10,6 +10,7 @@ from core.color_matching import match_colors, measure_selected_takes
 from core.debutante_story import build_debutante_director, choose_debutante_ending, select_debutante_story
 from core.editorial_quality import measure_render_quality, propose_black_repair
 from core.editorial_review import inspect_editorial
+from core.editorial_evidence import calibrate_candidate
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -114,6 +115,7 @@ def _window(candidate, wanted_ms):
         "semantic_confidence": candidate.get("semantic_confidence", 0.0),
         "semantic_evidence": list(candidate.get("semantic_evidence") or []),
         "visual_semantics": candidate.get("visual_semantics"),
+        "editorial_evidence": candidate.get("editorial_evidence"),
         "semantic_slot": candidate.get("semantic_slot"),
         "ending_director_selected": candidate.get("ending_director_selected", False),
         "scene_id": candidate.get("scene_id"),
@@ -430,8 +432,15 @@ def build_wedding_assembly_plan(
 
     raw_candidates = _valid_candidates(batch_summary, library)
     rejection_counts = Counter()
+    calibration_counts = Counter()
     candidates = []
-    for item in raw_candidates:
+    for raw in raw_candidates:
+        item = calibrate_candidate(raw) if not debutante and deliverable_type in ("teaser", "trailer") else raw
+        evidence = item.get("editorial_evidence") or {}
+        if evidence:
+            calibration_counts["reinterpreted"] += 1
+            calibration_counts["motion_corroborated"] += int(evidence["motion_corroborated"])
+            calibration_counts["legacy_sharpness_unknown"] += int(evidence["legacy_sharpness_unknown"])
         reason = wedding_rejection_reason(item)
         if reason:
             rejection_counts[reason] += 1
@@ -603,7 +612,7 @@ def build_wedding_assembly_plan(
         "schema_version": "0.9" if editorial_v5 else "0.8",
         "editorial_selection": editorial_report,
         "editorial_director": reference_story_director if editorial_v5 else None,
-        "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates), "reasons": dict(rejection_counts)},
+        "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates), "reasons": dict(rejection_counts), "calibration": dict(calibration_counts)},
         "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
         "ending_director": {key: value for key, value in ending.items() if key != "candidate"},
         "visual_semantics_applied": any(clip.get("visual_semantics") for clip in final_clips),
@@ -814,6 +823,8 @@ class WeddingAssemblyPipeline:
         if not quality["passed"]:
             codes = ", ".join(sorted({item["code"] for item in quality["errors"]}))
             raise ProcessingError(f"Montagem inválida antes de renderizar: {codes}")
+        if plan.get("editorial_selection") and plan["duration_shortfall_ms"] > max(1500, plan["target_duration_ms"] * .05):
+            raise ProcessingError(f"Montagem incompleta: {plan['estimated_duration_ms']/1000:.1f}s de {plan['target_duration_ms']/1000:.1f}s. Consulte analysis/editorial_review.json; o vídeo anterior foi preservado.")
 
         destination = root / WEDDING_ASSEMBLY_OUTPUT
         destination.parent.mkdir(parents=True, exist_ok=True)
