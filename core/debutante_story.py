@@ -24,16 +24,19 @@ def _support(item, tags):
     return support
 
 
-def build_debutante_director(target_ms, average_shot_ms=3500):
+def build_debutante_director(target_ms, average_shot_ms=3500, reference_style=None):
+    from core.reference_semantics import reference_slot_pacing
     phases = []
     cursor = 0
     for index, (key, label, tags, weight) in enumerate(PHASES):
         end = target_ms if index == len(PHASES) - 1 else cursor + int(target_ms * weight)
         budget = max(0, end - cursor)
+        evidence = reference_slot_pacing(reference_style or {}, key, cursor / max(1, target_ms), end / max(1, target_ms))
+        shot_ms = max(1500, min(8000, evidence["median_shot_ms"])) if evidence else average_shot_ms
         phases.append({"key": key, "label": label, "tags": tags,
                        "budget_ms": budget, "start_ms": cursor, "end_ms": end,
-                       "target_shot_ms": average_shot_ms,
-                       "desired_shots": max(1, round(budget / max(850, average_shot_ms)))})
+                       "target_shot_ms": shot_ms, "reference_semantic_pacing": evidence,
+                       "desired_shots": max(1, round(budget / max(850, shot_ms)))})
         cursor = end
     return {"engine": "debutante-story-director-v1", "phases": phases}
 
