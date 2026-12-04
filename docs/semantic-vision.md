@@ -7,7 +7,7 @@ Os outros perfis continuam com seu fluxo existente.
 
 ## Instalação local
 
-No ambiente virtual do TakeDream, instale o PyTorch de CPU e as dependências:
+No ambiente virtual do TakeDream, para computadores sem GPU CUDA utilizável, instale o PyTorch de CPU e as dependências:
 
 ```powershell
 python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
@@ -20,7 +20,7 @@ leves. Gerar a análise semântica de casamento requer essas dependências.
 Ausência de dependências, falha de download ou falha de inferência produzem
 erro explícito; não há modelo simulado nem tags inventadas como fallback.
 
-O padrão é `openai/clip-vit-base-patch32`, na revisão fixada abaixo, com inferência em CPU. A primeira
+O padrão é `openai/clip-vit-base-patch32`, na revisão fixada abaixo, com seleção automática CUDA quando disponível e CPU como alternativa. A primeira
 execução baixa aproximadamente 600 MB de pesos; depois o Hugging Face usa seu
 cache local. GPU não é necessária. O projeto guarda resultados, não os pesos.
 
@@ -41,11 +41,11 @@ de pesos. Código remoto de modelos não é executado.
 `analysis/visual_semantics.json` contém o modelo/configuração, revisão resolvida,
 shots identificados por mídia/cena/intervalo, tempos dos frames, tags com scores,
 qualidade, roles e embeddings normalizados de 512 dimensões no modelo padrão.
-São extraídos dois frames por shot, em 30% e 70% das margens seguras do Motion
+São extraídos três frames por shot, em 18%, 50% e 82% das margens seguras do Motion
 Gate. Não há extração/inferência repetida para resultados válidos no cache.
 
 O cache considera caminho, tamanho e mtime do vídeo, intervalo do shot,
-modelo/revisão/device, descrições das classes, versão da amostragem/scoring e
+modelo/revisão/configuração de precisão, descrições das classes, versão da amostragem/scoring e
 os sinais técnicos de qualidade/movimento. Mudanças nesses dados invalidam
 o resultado. Escritas são atômicas e concluídas por shot; cancelamento não
 marca análise incompleta como concluída nem reduz o status do projeto.
@@ -113,3 +113,26 @@ a análise em lote pode analisar uma única mídia, mas a edição de fala em ar
 Implementação baseada na documentação oficial:
 [CLIP](https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/clip) e
 [modelo CLIP ViT-B/32](https://huggingface.co/openai/clip-vit-base-patch32).
+
+
+### Aceleração NVIDIA (Windows)
+
+Feche o programa antes de instalar ou atualizar dependências. Para uma GPU RTX
+compatível e driver adequado, mantenha a versão de Torch já fixada pelo projeto
+e use a distribuição CUDA 12.8 oficial:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch==2.8.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+.\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+```
+
+A escolha padrão é auto (teste de operação CUDA real), e
+TAKEDREAM_VISION_DEVICE=cpu continua sendo uma opção explícita.
+O processamento preserva FP32, reutiliza caches compatíveis já calculados
+em CPU e registra execution_device por shot. Em falhas CUDA de transferência
+ou inferência do modelo no modo auto, tenta CPU. Não é garantia de aceleração
+de FFmpeg, Whisper ou de todo o pipeline; nenhuma medição de velocidade na
+RTX 2070 SUPER foi executada nesta alteração. Cinco testes adicionais de
+detecção e reutilização foram incluídos, ainda pendentes de execução local.
+
+Fonte das distribuições: https://pytorch.org/get-started/previous-versions/
