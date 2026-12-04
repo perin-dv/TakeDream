@@ -133,9 +133,9 @@ class ProjectManager:
             if music_source.suffix.lower() not in self.ALLOWED_MUSIC_EXTENSIONS:
                 raise ValueError("O arquivo de música não é compatível.")
 
-        if profile != "Casamento" and (reference_path or music_source):
+        if profile not in ("Casamento", "15 Anos") and (reference_path or music_source):
             raise ValueError(
-                "Vídeo de referência e música guiada estão disponíveis no perfil Casamento."
+                "Vídeo de referência e música guiada estão disponíveis nos perfis Casamento e 15 Anos."
             )
 
         project_dir = self._create_unique_project_directory(name)
@@ -157,7 +157,7 @@ class ProjectManager:
         save_media_library(project_dir, library)
 
         wedding_setup = None
-        if profile == "Casamento":
+        if profile in ("Casamento", "15 Anos"):
             wedding_setup = {
                 "deliverable_type": deliverable.get("type") if deliverable else "trailer",
                 "target_duration_seconds": (
