@@ -64,7 +64,11 @@ def score_visual_sample(*, yavg=None, blur=None, duration_ms=1000):
     if blur is None:
         sharpness_score = 65.0
     else:
-        sharpness_score = max(0.0, min(100.0, (1.0 - float(blur)) * 100.0))
+        # FFmpeg blurdetect reports blur width, not a normalized fraction.
+        # At the 320px sampling scale use a conservative ranking heuristic:
+        # wider blurred edges reduce sharpness gradually; this is not a
+        # calibrated measure of perceptual focus.
+        sharpness_score = max(0.0, min(100.0, (1.0 - float(blur) / 20.0) * 100.0))
 
     duration_score = max(25.0, min(100.0, float(duration_ms) / 25.0))
     total = (
@@ -87,6 +91,7 @@ def score_visual_sample(*, yavg=None, blur=None, duration_ms=1000):
         "score": total,
         "label": label,
         "sharpness_score": round(sharpness_score, 1),
+        "quality_metric": "blurdetect-pixel-v2",
         "exposure_score": round(exposure_score, 1),
         "duration_score": round(duration_score, 1),
         "yavg": None if yavg is None else round(float(yavg), 3),
