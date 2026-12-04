@@ -53,6 +53,7 @@ PROFILE_ICONS = {
     "Shorts / Reels / TikTok": "shorts",
     "Podcast": "podcast",
     "Casamento": "wedding",
+    "15 Anos": "wedding",
     "Gaming": "gaming",
     "Curso": "course",
     "VSL": "vsl",
@@ -471,6 +472,7 @@ class NewProjectDialog(QDialog):
             "Shorts / Reels / TikTok": "Vídeos curtos",
             "Podcast": "Conversas",
             "Casamento": "Momentos especiais",
+            "15 Anos": "Debutante e família",
             "Gaming": "Gameplay",
             "Curso": "Aulas",
             "VSL": "Conversão",
@@ -484,6 +486,7 @@ class NewProjectDialog(QDialog):
             "Shorts / Reels / TikTok": "#F43F5E",
             "Podcast": "#6366F1",
             "Casamento": "#D99A4E",
+            "15 Anos": "#D99A4E",
             "Gaming": "#7C3AED",
             "Curso": "#3B82F6",
             "VSL": "#C026D3",
@@ -508,12 +511,12 @@ class NewProjectDialog(QDialog):
         self.selected_style = styles[0]
         self._rebuild_style_buttons(styles)
         self._set_aspect(get_profile_definition(profile).aspect_ratio)
-        self.wedding_setup.setVisible(profile == "Casamento")
+        self.wedding_setup.setVisible(profile in ("Casamento", "15 Anos"))
 
         if not self.selected_media_paths:
-            if profile == "Casamento":
+            if profile in ("Casamento", "15 Anos"):
                 self.media_count_label.setText(
-                    "Casamento aceita vários vídeos ou uma pasta inteira. Os arquivos ficam no local original."
+                    "Eventos aceitam vários vídeos ou uma pasta inteira. Os arquivos ficam no local original."
                 )
             else:
                 self.media_count_label.setText(
@@ -742,7 +745,7 @@ class NewProjectDialog(QDialog):
             "caption_style": self.caption_style,
             "export_quality": self.selected_quality,
         }
-        if self.selected_profile == "Casamento":
+        if self.selected_profile in ("Casamento", "15 Anos"):
             data.update(self.wedding_setup.data())
         else:
             data.update(
