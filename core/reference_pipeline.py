@@ -5,7 +5,7 @@ from pathlib import Path
 
 from core.processing import ProcessingCancelled, ProcessingError, check_cancelled
 from core.reference_semantics import REFERENCE_SEMANTIC_ENGINE, analyze_reference_semantics
-from media.semantic_vision import CLIPVisionModel
+from media.semantic_vision import CLIPVisionModel, compatible_vision_identity
 from core.project_manager import ProjectManager
 from core.storage import read_json, write_json
 from editor.reference_style import build_reference_style_profile
@@ -74,7 +74,7 @@ class ReferenceAnalysisPipeline:
                 and (semantic_model is None or (
                     (cached_style.get("reference_semantics") or {}).get("engine") == REFERENCE_SEMANTIC_ENGINE
                     and (cached_style.get("reference_semantics") or {}).get("available") is True
-                    and (cached_style.get("reference_semantics") or {}).get("model") == semantic_model.identity
+                    and compatible_vision_identity((cached_style.get("reference_semantics") or {}).get("model"), semantic_model.identity)
                 ))
             ):
                 progress(100)
