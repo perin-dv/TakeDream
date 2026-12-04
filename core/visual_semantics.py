@@ -12,7 +12,7 @@ from core.semantic_signals import COUPLE, DETAILS, PREPARATION, BAD_ENDING, stro
 from core.storage import read_json, write_json
 from media.ffmpeg_tools import FFmpegTools
 from media.process import run_media
-from media.semantic_vision import CLIPVisionModel, TAG_PROMPTS, DEBUTANTE_PROMPTS
+from media.semantic_vision import CLIPVisionModel, TAG_PROMPTS, DEBUTANTE_PROMPTS, compatible_vision_identity
 
 
 VISUAL_SEMANTICS_PATH = "analysis/visual_semantics.json"
@@ -237,7 +237,7 @@ class VisualSemanticsPipeline:
                 if isinstance(item, dict)
             }
             if cached.get("schema_version") == SCHEMA_VERSION
-            and cached.get("model") == identity
+            and compatible_vision_identity(cached.get("model"), identity)
             else {}
         )
         document = {
@@ -255,6 +255,8 @@ class VisualSemanticsPipeline:
             check_cancelled(cancel)
             key = _cache_key(item, identity)
             record = existing.get(key)
+            if record is None and existing and cached.get("model") != identity:
+                record = existing.get(_cache_key(item, cached["model"]))
             if record is not None and (
                 not isinstance(record.get("tags"), list)
                 or not isinstance(record.get("roles"), dict)
@@ -263,7 +265,7 @@ class VisualSemanticsPipeline:
                 record = None
             if record is None:
                 stage(
-                    f"Visão semântica {index+1}/{len(candidates)}: "
+                    f"Visão semântica [{getattr(model, 'execution_device', identity.get('device', 'cpu')).upper()}] {index+1}/{len(candidates)}: "
                     f"{Path(item['path']).name}"
                 )
                 with TemporaryDirectory(prefix="takedream-vision-") as temporary:
@@ -277,7 +279,9 @@ class VisualSemanticsPipeline:
                 check_cancelled(cancel)
                 record = _build_record(item, result, key)
                 record["sample_times_ms"] = times
+                record["execution_device"] = result.get("execution_device", identity.get("device"))
             else:
+                record = {**record, "cache_key": key, "execution_device": record.get("execution_device", cached.get("model", {}).get("device"))}
                 reused += 1
             document["shots"].append(record)
             enriched.append(
@@ -323,6 +327,7 @@ class VisualSemanticsPipeline:
             complete=True,
             reused_from_cache=reused,
             analyzed_now=len(enriched) - reused,
+            execution_devices=sorted({str(item.get("execution_device") or "unknown") for item in document["shots"]}),
         )
         write_json(path, document)
 
