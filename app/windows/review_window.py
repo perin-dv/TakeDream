@@ -364,7 +364,7 @@ class ReviewWindow(QMainWindow):
         toolbar.addWidget(self.split_button)
         toolbar.addWidget(self.remove_selected_button)
         toolbar.addWidget(self.restore_button)
-        self.raw_take_button = QPushButton("Editar take")
+        self.raw_take_button = QPushButton("Editar take / efeitos")
         self.raw_take_button.setVisible(bool(self.project_data.get("wedding_assembly_plan_path")))
         self.raw_take_button.clicked.connect(self._edit_raw_take)
         toolbar.addWidget(self.raw_take_button)
@@ -1708,13 +1708,14 @@ class ReviewWindow(QMainWindow):
         try:
             assembly = read_json(self.project_dir / "decisions/wedding_assembly_plan.json")
             clips = assembly["clips"]
-            labels = [f"{i+1:03d} | {c.get('filename') or c.get('path')} | {c.get('director_phase_label') or c.get('story_section')} | {c['duration_ms']/1000:.1f}s"
+            from core.cinematic_effects import LOOKS, SPEEDS
+            labels = [f"{i+1:03d} | {c.get('filename') or c.get('path')} | {c.get('director_phase_label') or c.get('story_section')} | {c['duration_ms']/1000:.1f}s | {LOOKS.get(c.get('cinematic_look', 'natural'), 'Natural')} | {SPEEDS.get(c.get('cinematic_speed', 'auto'), 'Auto')}"
                       for i,c in enumerate(clips)]
             chosen, ok = QInputDialog.getItem(self, "Take original", "Escolha o take:", labels, 0, False)
             if not ok:
                 return
             index = labels.index(chosen)
-            options = ["Mover para outra posição", "Substituir por take analisado"]
+            options = ["Mover para outra posição", "Substituir por take analisado", "Alterar efeitos e velocidade"]
             action, ok = QInputDialog.getItem(self, "Editar montagem", "Operação:", options, 0, False)
             if not ok:
                 return
@@ -1723,6 +1724,20 @@ class ReviewWindow(QMainWindow):
                 if not ok or number == index+1:
                     return
                 operation = {"kind": "move", "index": index, "new_index": number-1}
+            elif action == options[2]:
+                from core.cinematic_effects import LOOKS, SPEEDS
+                clip = clips[index]
+                look_keys = list(LOOKS)
+                current_look = clip.get("cinematic_look", "natural")
+                look_label, ok = QInputDialog.getItem(self, "Efeitos cinematográficos", "Visual do take:", list(LOOKS.values()), look_keys.index(current_look) if current_look in LOOKS else 0, False)
+                if not ok:
+                    return
+                speed_keys = list(SPEEDS)
+                current_speed = clip.get("cinematic_speed", "auto")
+                speed_label, ok = QInputDialog.getItem(self, "Velocidade do take", "Velocidade (slow motion e ramp dependem de FPS e áudio):", list(SPEEDS.values()), speed_keys.index(current_speed) if current_speed in SPEEDS else 0, False)
+                if not ok:
+                    return
+                operation = {"kind": "effect", "index": index, "look": look_keys[list(LOOKS.values()).index(look_label)], "speed": speed_keys[list(SPEEDS.values()).index(speed_label)]}
             else:
                 from core.assembly_revision import replace_take
                 batch = read_json(self.project_dir / "analysis/batch_visual_analysis.json")
