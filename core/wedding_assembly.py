@@ -4,6 +4,7 @@ from uuid import uuid4
 from core.assembly_quality import inspect_assembly, repair_timeline_metadata
 from core.global_edit_planner import fit_story_budget
 from core.cinematic_effects import plan_cinematic_effects
+from core.color_matching import match_colors, measure_selected_takes
 from core.debutante_story import build_debutante_director, choose_debutante_ending, select_debutante_story
 from core.editorial_quality import measure_render_quality, propose_black_repair
 from core.batch_visual_analysis import (
@@ -761,6 +762,9 @@ class WeddingAssemblyPipeline:
             reference_story_director=reference_story_director,
         )
         plan = plan_cinematic_effects(plan, reference_style)
+        if getattr(self.tools, 'ffmpeg_path', None):
+            plan = measure_selected_takes(root, plan, self.tools.ffmpeg_path, cancel=cancel, stage=stage)
+            plan = match_colors(plan)
         quality_path = root / "analysis/assembly_quality.json"
         plan, repairs = repair_timeline_metadata(plan)
         plan["automatic_repairs"] = repairs
