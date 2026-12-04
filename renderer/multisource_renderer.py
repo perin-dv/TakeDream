@@ -153,6 +153,9 @@ def _slow_motion_score(clip):
         tags.get("emotional_reaction", 0.0),
         tags.get("hero_shot_candidate", 0.0),
         tags.get("strong_closing_candidate", 0.0),
+        tags.get("debutante_portrait", 0.0),
+        tags.get("debutante_waltz", 0.0),
+        tags.get("debutante_entrance", 0.0),
     )
     semantics = clip.get("visual_semantics")
     roles = semantics.get("roles") if isinstance(semantics, dict) else {}
@@ -377,8 +380,10 @@ class MultiSourceRenderer:
                     "format=yuv420p",
                 ]
             )
-            video_filters.extend(look_filters(clip.get("cinematic_look", "natural"), duration_s))
-            video_filters.append("format=yuv420p")
+            effects = look_filters(clip.get("cinematic_look", "natural"), duration_s)
+            if effects:
+                video_filters.extend(effects)
+                video_filters.append("format=yuv420p")
             filters.append(f"[{index}:v:0]" + ",".join(video_filters) + f"[v{index}]")
 
             gain = _source_audio_gain(clip)
