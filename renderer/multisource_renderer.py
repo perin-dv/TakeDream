@@ -4,6 +4,7 @@ from pathlib import Path
 
 from core.processing import ProcessingCancelled, ProcessingError, check_cancelled
 from core.wedding_dialogue_director import WeddingDialogueDirector
+from core.cinematic_effects import look_filters
 from media.process import run_media_progress
 from renderer.audio import audio_filter_chain
 from renderer.formats import target_dimensions
@@ -202,7 +203,9 @@ def _select_slow_motion_rates(clips, fps_values):
     for index, clip in enumerate(clips):
         fps = fps_values[index] if index < len(fps_values) else None
         rate = _slow_rate_for_fps(fps)
-        if rate >= 0.999:
+        if rate >= 0.999 or clip.get("cinematic_speed") == "normal":
+            continue
+        if clip.get("cinematic_speed") in ("slow", "ramp"):
             continue
         score = _slow_motion_score(clip)
         if score < 0.30:
@@ -218,6 +221,17 @@ def _select_slow_motion_rates(clips, fps_values):
         selected.append(index)
         if len(selected) >= max_count:
             break
+    for index, clip in enumerate(clips):
+        requested = clip.get("cinematic_speed")
+        if requested not in ("slow", "ramp"):
+            continue
+        if clip.get("source_audio_role") != "music_priority" or clip.get("ending_director_selected"):
+            raise ProcessingError("Velocidade especial exige take sem fala e fora do encerramento.")
+        fps = fps_values[index] if index < len(fps_values) else 0
+        rate = _slow_rate_for_fps(fps)
+        if rate >= .999 or (requested == "ramp" and float(fps) < 59) or int(clip["duration_ms"]) < 1800:
+            raise ProcessingError("Slow motion exige pelo menos 47 FPS e 1,8s; speed ramp exige pelo menos 59 FPS.")
+        rates[index] = .75 if requested == "ramp" else rate
     return rates
 
 
@@ -347,7 +361,11 @@ class MultiSourceRenderer:
                     ]
                 )
             video_filters.append("setsar=1")
-            if rate < 0.999:
+            if rate < 0.999 and clip.get("cinematic_speed") == "ramp":
+                _, source_ms = _input_window(clip, rate)
+                # Continuous quadratic time map: playback accelerates from 0.6x to 1x.
+                video_filters.append(f"setpts=(PTS-STARTPTS)*(5/3-(PTS-STARTPTS)*TB/(3*{source_ms/1000:.6f}))")
+            elif rate < 0.999:
                 video_filters.append(f"setpts=(PTS-STARTPTS)/{rate:.6f}")
             else:
                 video_filters.append("setpts=PTS-STARTPTS")
@@ -359,6 +377,8 @@ class MultiSourceRenderer:
                     "format=yuv420p",
                 ]
             )
+            video_filters.extend(look_filters(clip.get("cinematic_look", "natural"), duration_s))
+            video_filters.append("format=yuv420p")
             filters.append(f"[{index}:v:0]" + ",".join(video_filters) + f"[v{index}]")
 
             gain = _source_audio_gain(clip)
