@@ -9,14 +9,17 @@ from core.cinematic_effects import frame_color_evidence
 from core.visual_semantics import extract_frames
 from media.semantic_vision import CLIPVisionModel
 
-REFERENCE_SEMANTIC_ENGINE = "reference-semantic-v3"
+REFERENCE_SEMANTIC_ENGINE = "reference-semantic-v4"
 
 
 def analyze_reference_semantics(path, style, ffmpeg_path, *, model=None,
                                 frame_extractor=extract_frames, cancel=None,
-                                progress=lambda value: None, limit=18):
+                                progress=lambda value: None, limit=48):
     model = model or CLIPVisionModel()
-    scenes = style.get("scenes") or []
+    # Very short detections may be flashes/transitions; do not use them as
+    # evidence of narrative cadence. Preserve original cut data elsewhere.
+    scenes = [scene for scene in (style.get("scenes") or [])
+              if int(scene.get("duration_ms") or 0) >= 500]
     count = min(len(scenes), max(1, int(limit)))
     if count == 0:
         raise ProcessingError("A referência não tem cenas para amostrar.")
@@ -36,6 +39,8 @@ def analyze_reference_semantics(path, style, ffmpeg_path, *, model=None,
                 color_evidence = {"available": False}
         values = result.get("scores") or {}
         slots = {key: tags for key, _, tags, _ in PHASES} if getattr(model, "profile", "Casamento") == "15 Anos" else SLOT_TAGS
+        if getattr(model, "profile", "Casamento") != "15 Anos":
+            slots = {**slots, "party": ("party","dance"), "reception": ("decor_detail","family_moment"), "vows": ("vows",)}
         support = {slot: round(strongest(values, tags), 4)
                    for slot, tags in slots.items()}
         samples.append({
@@ -46,7 +51,7 @@ def analyze_reference_semantics(path, style, ffmpeg_path, *, model=None,
         progress(round(len(samples) * 100 / len(indexes)))
     return {"engine": REFERENCE_SEMANTIC_ENGINE, "available": True,
             "model": model.identity, "sample_count": len(samples),
-            "total_scenes": len(scenes), "samples": samples,
+            "total_scenes": len(style.get("scenes") or []), "eligible_scenes": len(scenes), "samples": samples,
             "scope": "sampled_visual_support_not_action_or_identity"}
 
 
