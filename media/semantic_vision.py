@@ -76,10 +76,41 @@ DEBUTANTE_PROMPTS = {
 }
 
 
+def resolve_vision_device(requested="auto", torch_module=None):
+    """Prefer CUDA when the installed runtime can actually use it."""
+    if requested != "auto":
+        return requested
+    try:
+        if torch_module is None:
+            import torch as torch_module
+        if torch_module.cuda.is_available():
+            # A driver alone is insufficient: verify a small actual operation.
+            torch_module.ones(1, device="cuda").add_(1)
+            return "cuda"
+    except (ImportError, OSError, RuntimeError, AssertionError):
+        pass
+    return "cpu"
+
+
+def compatible_vision_identity(left, right):
+    """FP32 CLIP scores can be reused across CPU/CUDA, not across model revisions."""
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    if left == right:
+        return True
+    if left.get("backend") != "transformers-clip" or right.get("backend") != "transformers-clip":
+        return False
+    if any(item.get("device") not in ("cpu", "cuda", "cuda:0") for item in (left, right)):
+        return False
+    return {k:v for k,v in left.items() if k != "device"} == {k:v for k,v in right.items() if k != "device"}
+
+
 class CLIPVisionModel:
     def __init__(self, name=None, device=None, revision=None, profile="Casamento"):
         self.name = name or os.getenv("TAKEDREAM_VISION_MODEL", DEFAULT_MODEL)
-        self.device = device or os.getenv("TAKEDREAM_VISION_DEVICE", "cpu")
+        self.requested_device = device or os.getenv("TAKEDREAM_VISION_DEVICE", "auto")
+        self.device = resolve_vision_device(self.requested_device)
+        self.execution_device = self.device
         self.revision = revision or os.getenv(
             "TAKEDREAM_VISION_REVISION",
             DEFAULT_REVISION if self.name == DEFAULT_MODEL else "main",
@@ -121,7 +152,15 @@ class CLIPVisionModel:
                 use_fast=False,
                 **options,
             )
-            model = CLIPModel.from_pretrained(self.name, **options).to(self.device).eval()
+            model = CLIPModel.from_pretrained(self.name, **options).eval()
+            try:
+                model = model.to(self.execution_device)
+            except (RuntimeError, AssertionError, OSError):
+                if self.requested_device != "auto" or self.execution_device == "cpu":
+                    raise
+                self.execution_device = "cpu"
+                model = model.to("cpu")
+                torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
             prompts = [f"A photo of {text}." for text in self.prompts.values()] + list(
                 self.background_prompts
             )
@@ -129,10 +168,20 @@ class CLIPVisionModel:
                 text=prompts,
                 return_tensors="pt",
                 padding=True,
-            ).to(self.device)
-            with torch.inference_mode():
-                features = model.get_text_features(**tokens)
-                self._text = features / features.norm(dim=-1, keepdim=True)
+            )
+            try:
+                with torch.inference_mode():
+                    features = model.get_text_features(**tokens.to(self.execution_device))
+                    self._text = features / features.norm(dim=-1, keepdim=True)
+            except (RuntimeError, AssertionError):
+                if self.requested_device != "auto" or self.execution_device == "cpu":
+                    raise
+                self.execution_device = "cpu"
+                model = model.to("cpu")
+                torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+                with torch.inference_mode():
+                    features = model.get_text_features(**tokens.to("cpu"))
+                    self._text = features / features.norm(dim=-1, keepdim=True)
             self._resolved_revision = getattr(model.config, "_commit_hash", None)
             self._model = model
         except Exception as error:
@@ -158,9 +207,20 @@ class CLIPVisionModel:
             for path in frame_paths:
                 with Image.open(Path(path)) as image:
                     images.append(image.convert("RGB"))
-            inputs = self._processor(images=images, return_tensors="pt").to(self.device)
+            inputs = self._processor(images=images, return_tensors="pt")
+            try:
+                with self._torch.inference_mode():
+                    features = self._model.get_image_features(**inputs.to(self.execution_device))
+            except (RuntimeError, AssertionError):
+                if self.requested_device != "auto" or self.execution_device == "cpu":
+                    raise
+                self.execution_device = "cpu"
+                self._model = self._model.to("cpu")
+                self._text = self._text.cpu()
+                self._torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+                with self._torch.inference_mode():
+                    features = self._model.get_image_features(**inputs.to("cpu"))
             with self._torch.inference_mode():
-                features = self._model.get_image_features(**inputs)
                 features = features / features.norm(dim=-1, keepdim=True)
                 similarities = features @ self._text.T
                 # Relative support among prompts. It is NOT a calibrated probability.
@@ -171,6 +231,11 @@ class CLIPVisionModel:
                 embedding = embedding / embedding.norm()
             check_cancelled(cancel)
 
+            # Transfer each small tensor once, not hundreds of scalar GPU synchronizations.
+            similarities = similarities.cpu()
+            frame_support = frame_support.cpu()
+            support = support.cpu()
+            cosines = cosines.cpu()
             scores = {}
             peak_scores = {}
             frame_scores = [{} for _ in range(similarities.shape[0])]
@@ -195,6 +260,7 @@ class CLIPVisionModel:
                 ],
                 "resolved_revision": self._resolved_revision,
                 "background_score": background_score,
+                "execution_device": self.execution_device,
             }
         finally:
             for image in images:
