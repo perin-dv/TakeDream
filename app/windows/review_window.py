@@ -368,6 +368,10 @@ class ReviewWindow(QMainWindow):
         self.raw_take_button.setVisible(bool(self.project_data.get("wedding_assembly_plan_path")))
         self.raw_take_button.clicked.connect(self._edit_raw_take)
         toolbar.addWidget(self.raw_take_button)
+        self.color_director_button = QPushButton("Color Director")
+        self.color_director_button.setVisible(bool(self.project_data.get("wedding_assembly_plan_path")))
+        self.color_director_button.clicked.connect(self._open_color_director)
+        toolbar.addWidget(self.color_director_button)
         toolbar.addStretch(1)
 
         zoom_minus = QLabel("−")
@@ -1699,6 +1703,24 @@ class ReviewWindow(QMainWindow):
             and not self._dirty
         )
 
+    def _open_color_director(self):
+        if self.worker is not None:
+            return
+        if self._dirty or any(s.get("action") != "keep" for s in self.plan["segments"]):
+            QMessageBox.warning(self, "Color Director", "Salve ou restaure os cortes manuais antes de alterar as cores da montagem bruta.")
+            return
+        try:
+            from app.ui.color_director import ColorDirectorDialog
+            assembly = read_json(self.project_dir / "decisions/wedding_assembly_plan.json")
+            selected = self.timeline.selected_index()
+            index = self.plan["segments"][selected].get("assembly_take_index", 0) if isinstance(selected, int) and 0 <= selected < len(self.plan["segments"]) else 0
+            index = max(0, min(int(index), len(assembly["clips"])-1))
+            dialog = ColorDirectorDialog(assembly, index, self)
+            if dialog.exec():
+                self._start_worker("assembly_revision", assembly_operation=dialog.operation())
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            QMessageBox.warning(self, "Color Director", str(error))
+
     def _edit_raw_take(self):
         if self.worker is not None:
             return
@@ -1989,6 +2011,7 @@ class ReviewWindow(QMainWindow):
     def _set_processing_controls(self, enabled):
         self.play_button.setEnabled(enabled)
         self.raw_take_button.setEnabled(enabled)
+        self.color_director_button.setEnabled(enabled)
         self.position_slider.setEnabled(enabled)
         self.open_video_button.setEnabled(enabled)
         self.open_folder_button.setEnabled(enabled)
