@@ -796,7 +796,8 @@ class WeddingAssemblyPipeline:
             reference_style=reference_style,
         )
         if plan.get("editorial_director"):
-            write_json(root / REFERENCE_STORY_DIRECTOR_PATH, plan["editorial_director"])
+            reference_story_director = plan["editorial_director"]
+            write_json(root / REFERENCE_STORY_DIRECTOR_PATH, reference_story_director)
         plan["editorial_review"] = inspect_editorial(plan)
         write_json(root / "analysis/editorial_review.json", plan["editorial_review"])
         plan = plan_cinematic_effects(plan, reference_style)
@@ -938,6 +939,8 @@ class WeddingAssemblyPipeline:
             wedding_assembly_media_count=plan["media_count"],
             wedding_assembly_duration_ms=duration_ms,
             wedding_story_builder=plan["story_builder"],
+            wedding_editorial_review_path="analysis/editorial_review.json",
+            wedding_editorial_review_status=plan["editorial_review"]["status"],
             wedding_story_sections=plan["story_sections"],
             wedding_source_audio_policy=plan["source_audio_policy"],
             wedding_motion_gate=plan.get("motion_gate_engine"),
@@ -984,6 +987,8 @@ class WeddingAssemblyPipeline:
             emotion_text += f" • {slow_count} slow motion(s)"
         if voice_count:
             emotion_text += f" • {voice_count} momento(s) de voz"
+        if plan["editorial_review"]["status"] == "needs_review":
+            emotion_text += " • Revisão editorial necessária"
         if shortfall > 1500:
             stage(
                 f"História pronta com {plan['clip_count']} takes. "
