@@ -8,6 +8,7 @@ from core.cinematic_effects import plan_cinematic_effects
 from core.color_matching import match_colors, measure_selected_takes
 from core.debutante_story import build_debutante_director, choose_debutante_ending, select_debutante_story
 from core.editorial_quality import measure_render_quality, propose_black_repair
+from core.editorial_review import inspect_editorial
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -593,6 +594,7 @@ def build_wedding_assembly_plan(
     return {
         "schema_version": "0.9" if editorial_v5 else "0.8",
         "editorial_selection": editorial_report,
+        "editorial_director": reference_story_director if editorial_v5 else None,
         "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates)},
         "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
         "ending_director": {key: value for key, value in ending.items() if key != "candidate"},
@@ -785,6 +787,10 @@ class WeddingAssemblyPipeline:
             reference_story_director=reference_story_director,
             reference_style=reference_style,
         )
+        if plan.get("editorial_director"):
+            write_json(root / REFERENCE_STORY_DIRECTOR_PATH, plan["editorial_director"])
+        plan["editorial_review"] = inspect_editorial(plan)
+        write_json(root / "analysis/editorial_review.json", plan["editorial_review"])
         plan = plan_cinematic_effects(plan, reference_style)
         if getattr(self.tools, 'ffmpeg_path', None):
             plan = measure_selected_takes(root, plan, self.tools.ffmpeg_path, cancel=cancel, stage=stage)
@@ -897,6 +903,9 @@ class WeddingAssemblyPipeline:
                 raise
             except Exception as error:
                 quality["warnings"].append({"code": "audiovisual_qc_unavailable", "reason": str(error)})
+        plan["editorial_review"] = inspect_editorial(plan)
+        write_json(root / "analysis/editorial_review.json", plan["editorial_review"])
+        quality["editorial"] = plan["editorial_review"]
         plan["quality_control"] = quality
         write_json(quality_path, quality)
         write_json(root / WEDDING_ASSEMBLY_PLAN_PATH, plan)
