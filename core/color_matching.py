@@ -75,6 +75,8 @@ def measure_selected_takes(root, plan, ffmpeg_path, *, cancel=None, stage=lambda
     if not isinstance(cache, dict) or cache.get("engine") != ENGINE:
         cache = {"engine": ENGINE, "entries": {}}
     entries = cache.setdefault("entries", {})
+    if not isinstance(entries, dict):
+        entries = cache["entries"] = {}
     clips = result["clips"]
     selected = list(range(len(clips))) if indices is None else list(indices)
     for count, index in enumerate(selected):
@@ -84,7 +86,7 @@ def measure_selected_takes(root, plan, ffmpeg_path, *, cancel=None, stage=lambda
             fingerprint = _fingerprint(clip)
             key = repr(fingerprint)
             evidence = entries.get(key)
-            if evidence is None:
+            if not isinstance(evidence, dict):
                 stage(f"Equalizando cores: take {count+1}/{len(selected)}")
                 with TemporaryDirectory(prefix="takedream-color-") as folder:
                     frames, _ = extractor(clip, folder, ffmpeg_path, cancel=cancel)
@@ -128,7 +130,8 @@ def match_colors(plan, indices=None, enabled=True):
             "exposure": round(_clamp((target["luma"]-e["luma"])/255, -.035, .035), 4),
         }
         corrected += 1
-    result["color_matching"] = {"engine": ENGINE, "matched_takes": corrected,
+    result["color_matching"] = {"engine": ENGINE, "matched_takes": sum(bool(c.get("color_match")) for c in clips),
+                                "last_matched_takes": corrected,
                                 "scope": "same_story_section_and_light_band",
                                 "measured_takes": sum(bool((c.get("color_evidence") or {}).get("available")) for c in clips)}
     return result
