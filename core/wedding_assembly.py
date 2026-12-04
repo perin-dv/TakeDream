@@ -1,8 +1,10 @@
 from pathlib import Path
+from uuid import uuid4
 
 from core.assembly_quality import inspect_assembly, repair_timeline_metadata
 from core.global_edit_planner import fit_story_budget
 from core.debutante_story import build_debutante_director, choose_debutante_ending, select_debutante_story
+from core.editorial_quality import measure_render_quality, propose_black_repair
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -770,7 +772,8 @@ class WeddingAssemblyPipeline:
 
         destination = root / WEDDING_ASSEMBLY_OUTPUT
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.unlink(missing_ok=True)
+        if destination.exists():
+            destination = destination.with_name(f"assembly-{uuid4().hex[:12]}.mp4")
 
         stage(
             f"Montando {plan['clip_count']} takes de {plan['media_count']} mídias "
@@ -819,6 +822,51 @@ class WeddingAssemblyPipeline:
         quality = inspect_assembly(plan, rendered_metadata)
         if probe_error:
             quality["warnings"].append({"code": "render_probe_failed", "reason": probe_error})
+        # The actual MP4, not the source analysis alone, provides black-frame
+        # and audio level evidence. At most one conservative second render.
+        if quality["passed"] and rendered_metadata and getattr(self.tools, "ffmpeg_path", None):
+            stage("Verificando imagem e áudio do vídeo montado...")
+            try:
+                measurement = measure_render_quality(
+                    self.tools.ffmpeg_path, rendered,
+                    audio_present=bool((rendered_metadata.get("audio") or {}).get("present")),
+                    cancel=cancel)
+                quality["audiovisual"] = measurement
+                proposal = propose_black_repair(plan, measurement, batch_summary.get("best_take_candidates") or [])
+                if proposal:
+                    alternate = proposal["plan"]
+                    stage("Testando substituição de take com quadros pretos internos...")
+                    trial = self.renderer.render(
+                        alternate["clips"], destination.with_name(f"assembly-repair-{uuid4().hex[:12]}.mp4"),
+                        target_aspect_ratio=project.get("aspect_ratio", "16:9"),
+                        audio_settings=(project.get("review_settings") or {}).get("audio_settings"),
+                        music_path=music_source,
+                        **({"event_profile": "15 Anos"} if project.get("profile") == "15 Anos" else {}),
+                        cancel=cancel, progress=lambda value: progress(95 + int(max(0, min(100, value)) * .04)),
+                        stage=stage)
+                    trial_meta = self.tools.probe(trial, cancel=cancel)
+                    trial_quality = inspect_assembly(alternate, trial_meta)
+                    trial_measurement = measure_render_quality(
+                        self.tools.ffmpeg_path, trial,
+                        audio_present=bool((trial_meta.get("audio") or {}).get("present")), cancel=cancel)
+                    trial_quality["audiovisual"] = trial_measurement
+                    repair = {k:v for k,v in proposal.items() if k != "plan"}
+                    repair["before_black_ms"] = measurement["black_duration_ms"]
+                    repair["after_black_ms"] = trial_measurement["black_duration_ms"]
+                    repair["accepted"] = (trial_quality["passed"]
+                        and trial_measurement["black_duration_ms"] < measurement["black_duration_ms"]
+                        and bool((trial_meta.get("audio") or {}).get("present")) == bool((rendered_metadata.get("audio") or {}).get("present")))
+                    if repair["accepted"]:
+                        plan, rendered, quality = alternate, trial, trial_quality
+                        plan["slow_motion_count"] = int(getattr(self.renderer, "last_slow_motion_count", 0) or 0)
+                        plan["dialogue_focus_count"] = int(getattr(self.renderer, "last_dialogue_focus_count", 0) or 0)
+                        plan["dialogue_focus_text"] = getattr(self.renderer, "last_dialogue_text", None)
+                        plan["dialogue_director_reason"] = getattr(self.renderer, "last_dialogue_director_reason", None)
+                    plan.setdefault("automatic_repairs", []).append(repair)
+            except ProcessingCancelled:
+                raise
+            except Exception as error:
+                quality["warnings"].append({"code": "audiovisual_qc_unavailable", "reason": str(error)})
         plan["quality_control"] = quality
         write_json(quality_path, quality)
         write_json(root / WEDDING_ASSEMBLY_PLAN_PATH, plan)
