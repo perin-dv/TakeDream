@@ -116,7 +116,7 @@ class BatchVisualAnalysisPipeline:
         assets = library["assets"]
         total = len(assets)
         sample_budget = _quality_sample_budget(total)
-        use_motion_gate = project.get("profile") == "Casamento"
+        use_motion_gate = project.get("profile") in ("Casamento", "15 Anos")
         all_candidates = []
         reused = 0
         analyzed = 0
