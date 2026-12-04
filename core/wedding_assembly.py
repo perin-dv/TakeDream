@@ -1,3 +1,4 @@
+from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ from core.batch_visual_analysis import (
     BatchVisualAnalysisPipeline,
 )
 from core.deliverables import normalize_deliverable
-from core.best_shot_selector import is_usable_wedding_candidate, source_too_close
+from core.best_shot_selector import is_usable_wedding_candidate, source_too_close, wedding_rejection_reason
 from core.ending_director import EndingDirector
 from core.visual_semantics import VisualSemanticsPipeline, candidate_key
 from core.semantic_signals import build_semantic_director
@@ -428,7 +429,14 @@ def build_wedding_assembly_plan(
     timing_durations = _reference_durations(reference_timing)
 
     raw_candidates = _valid_candidates(batch_summary, library)
-    candidates = [item for item in raw_candidates if is_usable_wedding_candidate(item)]
+    rejection_counts = Counter()
+    candidates = []
+    for item in raw_candidates:
+        reason = wedding_rejection_reason(item)
+        if reason:
+            rejection_counts[reason] += 1
+        else:
+            candidates.append(item)
     if not candidates:
         raise ProcessingError("Não há takes utilizáveis para montar o casamento.")
 
@@ -595,7 +603,7 @@ def build_wedding_assembly_plan(
         "schema_version": "0.9" if editorial_v5 else "0.8",
         "editorial_selection": editorial_report,
         "editorial_director": reference_story_director if editorial_v5 else None,
-        "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates)},
+        "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates), "reasons": dict(rejection_counts)},
         "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
         "ending_director": {key: value for key, value in ending.items() if key != "candidate"},
         "visual_semantics_applied": any(clip.get("visual_semantics") for clip in final_clips),
