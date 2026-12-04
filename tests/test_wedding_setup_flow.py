@@ -155,39 +155,49 @@ class MultiSourceMusicGraphTests(unittest.TestCase):
             {"duration_ms": 3000, "zoom_scale": 1.0},
         ]
 
-    def test_music_uses_sidechain_ducking_under_source_audio(self):
+    def test_music_uses_sidechain_ducking_only_under_confirmed_dialogue(self):
         renderer = MultiSourceRenderer(None)
+        clips = self._clips()
+        clips[1].update(source_audio_role="dialogue", source_audio_gain=1.0)
         graph = renderer._build_graph(
-            self._clips(),
-            1920,
-            1080,
-            [True, True],
-            None,
+            clips, 1920, 1080, [True, True], None,
             music_path="trilha.mp3",
+            dialogue_focus_indexes={1},
         )
 
         self.assertIn("[2:a:0]", graph)
         self.assertIn("sidechaincompress", graph)
-        self.assertIn("asplit=2[sourcea][duckkey]", graph)
-        self.assertIn("volume=0.40", graph)
+        self.assertIn("asplit=2[sourcea][duckraw]", graph)
+        self.assertIn("between(t,2.000000,5.000000)", graph)
+        self.assertIn("[duckraw]volume=", graph)
+        self.assertIn("volume=0.900", graph)
         self.assertIn("amix=inputs=2", graph)
-        self.assertIn("[outa]", graph)
+        self.assertIn("alimiter=limit=0.95:level=false[outa]", graph)
+
+    def test_no_confirmed_dialogue_preserves_music_priority(self):
+        graph = MultiSourceRenderer(None)._build_graph(
+            self._clips(), 1920, 1080, [True, True], None,
+            music_path="trilha.mp3",
+        )
+        self.assertNotIn("sidechaincompress", graph)
+        self.assertIn("volume=0.900", graph)
+        self.assertIn("alimiter=limit=0.95:level=false[outa]", graph)
 
     def test_simple_music_mix_remains_available_as_fallback(self):
-        renderer = MultiSourceRenderer(None)
-        graph = renderer._build_graph(
-            self._clips(),
-            1920,
-            1080,
-            [True, True],
-            None,
+        clips = self._clips()
+        clips[1].update(source_audio_role="dialogue", source_audio_gain=1.0)
+        graph = MultiSourceRenderer(None)._build_graph(
+            clips, 1920, 1080, [True, True], {"music_gain": 0.85},
             music_path="trilha.mp3",
             music_ducking=False,
+            dialogue_focus_indexes={1},
         )
 
         self.assertNotIn("sidechaincompress", graph)
-        self.assertIn("volume=0.34", graph)
+        self.assertIn("volume=0.850", graph)
+        self.assertIn("volume=1.000[a1]", graph)
         self.assertIn("amix=inputs=2", graph)
+        self.assertIn("alimiter=limit=0.95:level=false[outa]", graph)
 
 
 if __name__ == "__main__":
