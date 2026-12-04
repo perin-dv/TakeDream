@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from core.assembly_quality import inspect_assembly
 from core.cinematic_effects import change_take_effect
+from core.color_matching import apply_color_batch, measure_selected_takes
 from core.best_shot_selector import is_usable_wedding_candidate
 from core.processing import ProcessingError, check_cancelled
 from core.project_manager import ProjectManager
@@ -86,6 +87,10 @@ class AssemblyRevisionPipeline:
             revised = reorder_take(plan, int(operation["index"]), int(operation["new_index"]))
         elif operation["kind"] == "effect":
             revised = change_take_effect(plan, int(operation["index"]), operation["look"], operation["speed"])
+        elif operation["kind"] == "color":
+            if operation.get("match", True):
+                plan = measure_selected_takes(root, plan, self.tools.ffmpeg_path, cancel=cancel, stage=stage)
+            revised = apply_color_batch(plan, operation)
         elif operation["kind"] == "replace":
             batch = read_json(root / BATCH_PATH)
             candidates = batch.get("best_take_candidates") or []
