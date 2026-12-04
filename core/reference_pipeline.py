@@ -48,7 +48,7 @@ class ReferenceAnalysisPipeline:
         if not reference.exists() or not reference.is_file():
             raise ProcessingError("O video de referencia nao foi encontrado.")
 
-        semantic_model = CLIPVisionModel() if project.get("profile") == "Casamento" else None
+        semantic_model = CLIPVisionModel(profile=project.get("profile")) if project.get("profile") in ("Casamento", "15 Anos") else None
         fingerprint = _fingerprint(reference)
         manifest_path = root / REFERENCE_MANIFEST_PATH
         style_path = root / REFERENCE_STYLE_PATH
