@@ -6,6 +6,7 @@ from PySide6.QtCore import (
     Signal,
 )
 
+from core.assembly_revision import AssemblyRevisionPipeline
 from core.content_pipeline import (
     ContentPipeline,
 )
@@ -32,6 +33,7 @@ class ReviewWorker(QThread):
         edit_plan=None,
         export_key=None,
         render_settings=None,
+        assembly_operation=None,
         parent=None,
     ):
         super().__init__(parent)
@@ -40,6 +42,7 @@ class ReviewWorker(QThread):
         self.edit_plan = edit_plan
         self.export_key = export_key
         self.render_settings = render_settings
+        self.assembly_operation = assembly_operation
         self.cancel = Event()
 
     def run(self):
@@ -75,6 +78,12 @@ class ReviewWorker(QThread):
                         progress=self.progress.emit,
                     )
                 )
+                self.completed.emit(result)
+
+            elif self.mode == "assembly_revision":
+                result = AssemblyRevisionPipeline().run(
+                    self.project_dir, self.assembly_operation,
+                    cancel=self.cancel, stage=self.stage.emit, progress=self.progress.emit)
                 self.completed.emit(result)
 
             elif self.mode == "export":
