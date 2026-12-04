@@ -85,7 +85,7 @@ def resolve_vision_device(requested="auto", torch_module=None):
             import torch as torch_module
         if torch_module.cuda.is_available():
             # A driver alone is insufficient: verify a small actual operation.
-            torch_module.ones(1, device="cuda").add_(1)
+            torch_module.ones(1, device="cuda").add_(1).item()
             return "cuda"
     except (ImportError, OSError, RuntimeError, AssertionError):
         pass
