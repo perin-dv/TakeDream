@@ -49,7 +49,7 @@ class WeddingSetupWidget(QFrame):
         root.setContentsMargins(13, 12, 13, 12)
         root.setSpacing(9)
 
-        title = QLabel("Entrega do casamento")
+        title = QLabel("Entrega do evento")
         title.setStyleSheet("font-size:14px; font-weight:800; color:#201B38;")
         subtitle = QLabel(
             "Defina o produto final. A mesma biblioteca pode gerar versões diferentes sem reanalisar tudo."
@@ -132,7 +132,7 @@ class WeddingSetupWidget(QFrame):
         ref_title = QLabel("Editor por referência")
         ref_title.setStyleSheet("font-weight:800; color:#30294D;")
         ref_hint = QLabel(
-            "Opcional: escolha um casamento modelo e uma nova música. O TakeDream aprende o ritmo do modelo e adapta os cortes à música escolhida."
+            "Opcional: escolha um evento modelo e uma nova música. O TakeDream aprende o ritmo do modelo e adapta os cortes à música escolhida."
         )
         ref_hint.setWordWrap(True)
         ref_hint.setStyleSheet("font-size:11px; color:#6C6682;")
@@ -166,7 +166,7 @@ class WeddingSetupWidget(QFrame):
         root.addLayout(music_row)
 
         self.reference_status = QLabel(
-            "Sem referência: o TakeDream usa o estilo de casamento selecionado."
+            "Sem referência: o TakeDream usa o estilo de evento selecionado."
         )
         self.reference_status.setWordWrap(True)
         self.reference_status.setStyleSheet("font-size:11px; color:#7653A6;")
@@ -197,7 +197,7 @@ class WeddingSetupWidget(QFrame):
     def select_reference_video(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Escolher casamento de referência",
+            "Escolher vídeo de referência",
             "",
             "Vídeos (*.mp4 *.mov *.mkv *.avi *.webm *.m4v);;Todos os arquivos (*)",
         )
@@ -211,7 +211,7 @@ class WeddingSetupWidget(QFrame):
     def select_music(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Escolher música do casamento",
+            "Escolher música do evento",
             "",
             "Áudio (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.opus);;Vídeo com áudio (*.mp4 *.mov *.mkv);;Todos os arquivos (*)",
         )
@@ -230,7 +230,7 @@ class WeddingSetupWidget(QFrame):
         elif self.music_path:
             text = "Música pronta: a montagem poderá sincronizar cortes aos pontos fortes da trilha."
         else:
-            text = "Sem referência: o TakeDream usa o estilo de casamento selecionado."
+            text = "Sem referência: o TakeDream usa o estilo de evento selecionado."
         self.reference_status.setText(text)
 
     def data(self):
