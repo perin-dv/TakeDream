@@ -12,13 +12,13 @@ from core.semantic_signals import COUPLE, DETAILS, PREPARATION, BAD_ENDING, stro
 from core.storage import read_json, write_json
 from media.ffmpeg_tools import FFmpegTools
 from media.process import run_media
-from media.semantic_vision import CLIPVisionModel, TAG_PROMPTS
+from media.semantic_vision import CLIPVisionModel, TAG_PROMPTS, DEBUTANTE_PROMPTS
 
 
 VISUAL_SEMANTICS_PATH = "analysis/visual_semantics.json"
-SCHEMA_VERSION = "0.2"
+SCHEMA_VERSION = "0.3"
 SAMPLING_VERSION = "three-safe-frames-v2"
-SCORING_VERSION = "roles-composition-gate-v2"
+SCORING_VERSION = "roles-temporal-evidence-v3"
 COMPOSITION_BAD_TAGS = (
     "low_value_frame",
     "accidental_floor",
@@ -49,6 +49,7 @@ def _cache_key(item, identity):
         SAMPLING_VERSION,
         SCORING_VERSION,
         TAG_PROMPTS,
+        DEBUTANTE_PROMPTS,
         item.get("motion_classification"),
         item.get("motion_confidence"),
         item.get("motion_safe_start_ms"),
@@ -112,7 +113,7 @@ def extract_frames(item, directory, ffmpeg_path, *, cancel=None):
 def _safe_score_map(value):
     return {
         name: max(0.0, min(1.0, float((value or {}).get(name, 0.0) or 0.0)))
-        for name in TAG_PROMPTS
+        for name in (TAG_PROMPTS.keys() | DEBUTANTE_PROMPTS.keys())
     }
 
 
@@ -197,6 +198,7 @@ def _build_record(item, result, key):
         },
         "roles": {name: round(value, 4) for name, value in roles.items()},
         "embedding": result.get("embedding", []),
+        "frame_scores": result.get("frame_scores", []),
         "background_score": background_score,
         "resolved_revision": result.get("resolved_revision"),
     }
@@ -206,7 +208,7 @@ class VisualSemanticsPipeline:
     def __init__(self, manager=None, tools=None, model=None, frame_extractor=None):
         self.manager = manager or ProjectManager()
         self.tools = tools or FFmpegTools()
-        self.model = model or CLIPVisionModel()
+        self.model = model
         self.frame_extractor = frame_extractor or extract_frames
 
     def run(
@@ -218,8 +220,9 @@ class VisualSemanticsPipeline:
         stage=lambda text: None,
         progress=lambda value: None,
     ):
-        root, _ = self.manager.load_project(project_dir)
-        identity = self.model.identity
+        root, project = self.manager.load_project(project_dir)
+        model = self.model or CLIPVisionModel(profile=project.get("profile", "Casamento"))
+        identity = model.identity
         path = root / VISUAL_SEMANTICS_PATH
         try:
             cached = read_json(path)
@@ -239,7 +242,7 @@ class VisualSemanticsPipeline:
         )
         document = {
             "schema_version": SCHEMA_VERSION,
-            "engine": "clip-shot-semantics-v2",
+            "engine": "clip-shot-semantics-v3",
             "model": identity,
             "sampling": SAMPLING_VERSION,
             "score_interpretation": "relative prompt support; not calibrated probabilities",
@@ -270,7 +273,7 @@ class VisualSemanticsPipeline:
                         self.tools.ffmpeg_path,
                         cancel=cancel,
                     )
-                    result = self.model.analyze(frames, cancel=cancel)
+                    result = model.analyze(frames, cancel=cancel)
                 check_cancelled(cancel)
                 record = _build_record(item, result, key)
                 record["sample_times_ms"] = times
