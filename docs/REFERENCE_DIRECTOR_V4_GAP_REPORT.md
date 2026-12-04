@@ -79,3 +79,12 @@ Permanecem pendentes: compreensão temporal robusta, otimização global de orç
 - Testes de regressão adicionados em tests/test_global_edit_planner_v4.py, ainda não executados.
 
 Limites: não há substituição/reordenação de fontes brutas diretamente pela UI nesta rodada; a revisão ainda usa o MP4-base. Autocorreção visual/editorial, reconhecimento temporal, perfil de 15 anos e validação real permanecem pendentes. A branch de desenvolvimento continua única, sem merge.
+
+
+### Cinematic Effects Director V1
+
+- Automatic sparse warm/cool/monochrome accents require measured reference chroma/temperature or a conservative style preset; natural remains default. Existing automatic slow motion remains available.
+- Review toolbar Editar take / efeitos exposes natural, monochrome, warm, cool, soft, grain, white-fade light effect and fade; normal/auto/slow/ramp speed.
+- Speed ramp is a continuous 0.6x to 1x time map, music-priority clips only, at least 59 FPS, preserving planned output duration. Slow motion requires at least 47 FPS. Dialogue and reserved ending protected from manual speed changes.
+- White fade is an approximation of light leak, not an optical overlay. No automatic inference of LUT, grain, ramp or cross-dissolve from reference. Manual revision rerenders original clips and retains previous base; pending manual removals must be restored first.
+- Six regression tests added; full Windows suite and real media verification pending. No merge.
