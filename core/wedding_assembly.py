@@ -809,6 +809,9 @@ class WeddingAssemblyPipeline:
             write_json(root / REFERENCE_STORY_DIRECTOR_PATH, reference_story_director)
         plan["editorial_review"] = inspect_editorial(plan)
         write_json(root / "analysis/editorial_review.json", plan["editorial_review"])
+        if plan.get("editorial_selection") and plan["duration_shortfall_ms"] > max(1500, plan["target_duration_ms"] * .05):
+            write_json(root / "decisions/wedding_assembly_attempt.json", plan)
+            raise ProcessingError(f"Montagem incompleta: {plan['estimated_duration_ms']/1000:.1f}s de {plan['target_duration_ms']/1000:.1f}s. Consulte analysis/editorial_review.json; o vídeo anterior foi preservado.")
         plan = plan_cinematic_effects(plan, reference_style)
         if getattr(self.tools, 'ffmpeg_path', None):
             plan = measure_selected_takes(root, plan, self.tools.ffmpeg_path, cancel=cancel, stage=stage)
@@ -823,8 +826,6 @@ class WeddingAssemblyPipeline:
         if not quality["passed"]:
             codes = ", ".join(sorted({item["code"] for item in quality["errors"]}))
             raise ProcessingError(f"Montagem inválida antes de renderizar: {codes}")
-        if plan.get("editorial_selection") and plan["duration_shortfall_ms"] > max(1500, plan["target_duration_ms"] * .05):
-            raise ProcessingError(f"Montagem incompleta: {plan['estimated_duration_ms']/1000:.1f}s de {plan['target_duration_ms']/1000:.1f}s. Consulte analysis/editorial_review.json; o vídeo anterior foi preservado.")
 
         destination = root / WEDDING_ASSEMBLY_OUTPUT
         destination.parent.mkdir(parents=True, exist_ok=True)
