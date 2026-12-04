@@ -37,7 +37,7 @@ class ProcessingWorker(QThread):
             return 1
 
     def _should_auto_wedding(self, manager, project):
-        if project.get("profile") != "Casamento":
+        if project.get("profile") not in ("Casamento", "15 Anos"):
             return False
         if project.get("output_path"):
             return False
