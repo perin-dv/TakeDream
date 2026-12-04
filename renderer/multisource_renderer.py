@@ -5,6 +5,7 @@ from pathlib import Path
 from core.processing import ProcessingCancelled, ProcessingError, check_cancelled
 from core.wedding_dialogue_director import WeddingDialogueDirector
 from core.cinematic_effects import look_filters
+from core.color_matching import color_filters
 from media.process import run_media_progress
 from renderer.audio import audio_filter_chain
 from renderer.formats import target_dimensions
@@ -380,7 +381,7 @@ class MultiSourceRenderer:
                     "format=yuv420p",
                 ]
             )
-            effects = look_filters(clip.get("cinematic_look", "natural"), duration_s)
+            effects = color_filters(clip) + look_filters(clip.get("cinematic_look", "natural"), duration_s)
             if effects:
                 video_filters.extend(effects)
                 video_filters.append("format=yuv420p")
