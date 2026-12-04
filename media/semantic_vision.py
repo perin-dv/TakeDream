@@ -59,14 +59,34 @@ BACKGROUND_PROMPTS = (
 )
 
 
+DEBUTANTE_PROMPTS = {
+    "debutante_prep": "a quinceanera celebrant getting her hair or makeup done for her fifteenth birthday",
+    "debutante_details": "a close-up of a quinceanera gown, tiara or elegant birthday party decoration",
+    "debutante_entrance": "a quinceanera celebrant in a ball gown making a formal entrance",
+    "debutante_family": "a quinceanera celebrant embracing her parents or family",
+    "debutante_waltz": "a quinceanera celebrant dancing a formal waltz with a parent or partner",
+    "debutante_party": "guests and the quinceanera celebrant dancing at a fifteenth birthday party",
+    "debutante_cake": "a quinceanera celebrant beside her birthday cake with candles",
+    "debutante_portrait": "a cinematic portrait of the quinceanera celebrant in her elegant party gown",
+    "debutante_guests": "party guests without the quinceanera celebrant in the frame",
+    **{key: TAG_PROMPTS[key].replace("wedding", "event") for key in (
+        "shaky_camera", "whip_pan", "motion_blur", "low_value_frame",
+        "accidental_floor", "accidental_ceiling", "camera_reposition", "operator_transition"
+    )},
+}
+
+
 class CLIPVisionModel:
-    def __init__(self, name=None, device=None, revision=None):
+    def __init__(self, name=None, device=None, revision=None, profile="Casamento"):
         self.name = name or os.getenv("TAKEDREAM_VISION_MODEL", DEFAULT_MODEL)
         self.device = device or os.getenv("TAKEDREAM_VISION_DEVICE", "cpu")
         self.revision = revision or os.getenv(
             "TAKEDREAM_VISION_REVISION",
             DEFAULT_REVISION if self.name == DEFAULT_MODEL else "main",
         )
+        self.profile = profile
+        self.prompts = DEBUTANTE_PROMPTS if profile == "15 Anos" else TAG_PROMPTS
+        self.background_prompts = ("a photo unrelated to a fifteenth birthday celebration", *BACKGROUND_PROMPTS[1:]) if profile == "15 Anos" else BACKGROUND_PROMPTS
         self._model = None
 
     @property
@@ -76,7 +96,8 @@ class CLIPVisionModel:
             "device": self.device,
             "revision": self.revision,
             "backend": "transformers-clip",
-            "scoring": "relative-softmax-v2-per-frame-peak",
+            "scoring": "relative-softmax-v3-temporal",
+            "profile": self.profile,
         }
 
     def _load(self):
@@ -101,8 +122,8 @@ class CLIPVisionModel:
                 **options,
             )
             model = CLIPModel.from_pretrained(self.name, **options).to(self.device).eval()
-            prompts = [f"A photo of {text}." for text in TAG_PROMPTS.values()] + list(
-                BACKGROUND_PROMPTS
+            prompts = [f"A photo of {text}." for text in self.prompts.values()] + list(
+                self.background_prompts
             )
             tokens = self._processor(
                 text=prompts,
@@ -152,18 +173,22 @@ class CLIPVisionModel:
 
             scores = {}
             peak_scores = {}
-            for index, tag in enumerate(TAG_PROMPTS):
+            frame_scores = [{} for _ in range(similarities.shape[0])]
+            for index, tag in enumerate(self.prompts):
                 scores[tag] = self._score_from_support(support[index], cosines[index])
                 frame_values = [
                     self._score_from_support(frame_support[row, index], similarities[row, index])
                     for row in range(similarities.shape[0])
                 ]
                 peak_scores[tag] = max(frame_values, default=0.0)
+                for row, value in enumerate(frame_values):
+                    frame_scores[row][tag] = value
 
-            background_score = round(float(support[-len(BACKGROUND_PROMPTS):].sum()), 4)
+            background_score = round(float(support[-len(self.background_prompts):].sum()), 4)
             return {
                 "scores": scores,
                 "peak_scores": peak_scores,
+                "frame_scores": frame_scores,
                 "embedding": [
                     round(float(value), 6)
                     for value in embedding.cpu().tolist()
