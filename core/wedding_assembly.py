@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from core.assembly_quality import inspect_assembly, repair_timeline_metadata
 from core.global_edit_planner import fit_story_budget
+from core.story_director_v5 import build_director as build_editorial_director, select_story as select_editorial_story
 from core.cinematic_effects import plan_cinematic_effects
 from core.color_matching import match_colors, measure_selected_takes
 from core.debutante_story import build_debutante_director, choose_debutante_ending, select_debutante_story
@@ -358,7 +359,7 @@ def _expand_selected_clips(selected, target_ms, director_applied):
     return accumulated
 
 
-def _snap_selected_boundaries(clips, timing):
+def _snap_selected_boundaries(clips, timing, minimum_ms=850):
     """Move adjacent cuts within safe source handles, preserving total duration."""
     if not isinstance(timing, dict) or not timing.get("music_snap_enabled"):
         return 0
@@ -366,6 +367,7 @@ def _snap_selected_boundaries(clips, timing):
     points = sorted({int(p) for p in markers if isinstance(p, (int, float))})
     if not points:
         return 0
+    phrases = [int(p) for p in timing.get("music_phrase_points_ms", []) if isinstance(p, (int,float))]
     cursor = 0
     count = 0
     for left, right in zip(clips, clips[1:]):
@@ -375,13 +377,14 @@ def _snap_selected_boundaries(clips, timing):
                 or left.get("source_audio_role") == "dialogue"
                 or right.get("source_audio_role") == "dialogue"):
             continue
-        point = min(points, key=lambda p: abs(p - cursor))
+        nearby_phrases = [p for p in phrases if abs(p-cursor) <= 450] if left.get("director_phase") != right.get("director_phase") else []
+        point = min(nearby_phrases or points, key=lambda p: abs(p - cursor))
         delta = point - cursor
         if not delta or abs(delta) > 450:
             continue
         left_duration = int(left["duration_ms"]) + delta
         right_duration = int(right["duration_ms"]) - delta
-        if min(left_duration, right_duration) < 850:
+        if min(left_duration, right_duration) < minimum_ms:
             continue
         left_end = int(left["end_ms"]) + delta
         right_start = int(right["start_ms"]) + delta
@@ -405,6 +408,7 @@ def build_wedding_assembly_plan(
     batch_summary,
     reference_timing=None,
     reference_story_director=None,
+    reference_style=None,
 ):
     profile = project.get("profile", "Casamento")
     debutante = profile == "15 Anos"
@@ -422,8 +426,8 @@ def build_wedding_assembly_plan(
     max_clips = _max_clips(deliverable_type)
     timing_durations = _reference_durations(reference_timing)
 
-    candidates = [item for item in _valid_candidates(batch_summary, library)
-                  if is_usable_wedding_candidate(item)]
+    raw_candidates = _valid_candidates(batch_summary, library)
+    candidates = [item for item in raw_candidates if is_usable_wedding_candidate(item)]
     if not candidates:
         raise ProcessingError("Não há takes utilizáveis para montar o casamento.")
 
@@ -447,9 +451,16 @@ def build_wedding_assembly_plan(
         max_clips=max_clips,
     )
 
+    editorial_v5 = (not debutante and deliverable_type in ("teaser", "trailer")
+                    and any(item.get("visual_semantics") for item in candidates))
+    editorial_report = None
     director_applied = isinstance(reference_story_director, dict)
-    if debutante:
-        reference_story_director = build_debutante_director(target_ms, base_clip_ms)
+    if editorial_v5:
+        reference_story_director = build_editorial_director(deliverable, target_ms, reference_style)
+        director_applied = True
+        selected_candidates = []  # Reserve the ending before allocating the body.
+    elif debutante:
+        reference_story_director = reference_story_director or build_debutante_director(target_ms, base_clip_ms, reference_style)
         director_applied = True
         ending = choose_debutante_ending(candidates)
         selected_candidates = select_debutante_story(candidates, reference_story_director, max_clips, reserved=ending.get("candidate"))
@@ -484,17 +495,26 @@ def build_wedding_assembly_plan(
             and not source_too_close(item, [closing_candidate], minimum_gap_ms=0)
         ]
         hold_ms = min(int(ending["hold_ms"]), target_ms)
-        if isinstance(reference_timing, dict):
+        if isinstance(reference_timing, dict) and not editorial_v5:
             phrases = reference_timing.get("music_phrases") or []
             if phrases:
                 hold_ms = min(
                     hold_ms,
                     max(1500, int(phrases[-1].get("duration_ms", hold_ms))),
                 )
+        if editorial_v5:
+            final_phase = next(p for p in reference_story_director["phases"] if p["key"] == "finale")
+            hold_ms = min(hold_ms, max(2500, final_phase["budget_ms"]))
         closing_clip = _window(closing_candidate, hold_ms)
         if closing_clip is not None:
             body_target_ms -= closing_clip["duration_ms"]
 
+    if editorial_v5:
+        selected_candidates, editorial_report = select_editorial_story(
+            candidates, reference_story_director, body_target_ms, max_clips, reserved=closing_candidate if closing_clip else None)
+        # Do not hide a classification shortage behind unrelated chapter labels.
+        if not selected_candidates and not closing_clip:
+            raise ProcessingError("Não há takes classificados com duração e diversidade suficientes para a montagem editorial.")
     selected = []
     for index, candidate in enumerate(selected_candidates):
         director_target = candidate.get("director_target_duration_ms")
@@ -513,9 +533,10 @@ def build_wedding_assembly_plan(
     if not selected and not closing_clip:
         raise ProcessingError("O Wedding Story Builder não encontrou takes suficientes.")
 
-    _expand_selected_clips(selected, body_target_ms, director_applied)
+    if not editorial_v5:
+        _expand_selected_clips(selected, body_target_ms, director_applied)
     planner_report = {"removed_takes": 0, "trimmed_ms": 0}
-    if director_applied or any(clip.get("director_phase") for clip in selected):
+    if not editorial_v5 and (director_applied or any(clip.get("director_phase") for clip in selected)):
         phases = (reference_story_director or {}).get("phases", [])
         selected, planner_report = fit_story_budget(selected, body_target_ms, phases)
 
@@ -546,7 +567,7 @@ def build_wedding_assembly_plan(
         raise ProcessingError("A seleção automática não encontrou takes suficientes.")
 
     _apply_source_audio_policy(final_clips, project)
-    snapped_boundaries = _snap_selected_boundaries(final_clips, reference_timing)
+    snapped_boundaries = _snap_selected_boundaries(final_clips, reference_timing, minimum_ms=reference_story_director["minimum_take_ms"]) if editorial_v5 else _snap_selected_boundaries(final_clips, reference_timing)
 
     settings = project.get("review_settings") if isinstance(project.get("review_settings"), dict) else {}
     if settings.get("auto_zoom"):
@@ -570,7 +591,9 @@ def build_wedding_assembly_plan(
     )
 
     return {
-        "schema_version": "0.8",
+        "schema_version": "0.9" if editorial_v5 else "0.8",
+        "editorial_selection": editorial_report,
+        "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates)},
         "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
         "ending_director": {key: value for key, value in ending.items() if key != "candidate"},
         "visual_semantics_applied": any(clip.get("visual_semantics") for clip in final_clips),
@@ -582,9 +605,9 @@ def build_wedding_assembly_plan(
         "duration_shortfall_ms": max(0, target_ms - timeline_ms),
         "media_count": len({clip.get("asset_id") for clip in final_clips}),
         "clip_count": len(final_clips),
-        "story_builder": story.get("engine", "wedding-story-builder-v1"),
+        "story_builder": "wedding-story-director-v5" if editorial_v5 else story.get("engine", "wedding-story-builder-v1"),
         "story_builder_applied": True,
-        "story_order": story.get("story_order", list(STORY_ORDER)),
+        "story_order": [p["key"] for p in reference_story_director["phases"]] if editorial_v5 else story.get("story_order", list(STORY_ORDER)),
         "story_sections": (_director_phase_summary(reference_story_director, final_clips) if debutante else _story_section_summary(story, final_clips)),
         "classified_candidates": story.get("classified_candidates", 0),
         "unclassified_candidates": story.get("unclassified_candidates", 0),
@@ -739,7 +762,7 @@ class WeddingAssemblyPipeline:
                 )
             target_ms = int(deliverable["target_seconds"]) * 1000
             if project.get("profile") == "15 Anos":
-                reference_story_director = build_debutante_director(target_ms, _base_clip_ms(deliverable))
+                reference_story_director = build_debutante_director(target_ms, _base_clip_ms(deliverable), reference_style)
             else:
                 reference_story_director = build_reference_story_director(reference_style, reference_music, target_ms)
             write_json(root / REFERENCE_STORY_DIRECTOR_PATH, reference_story_director)
@@ -760,6 +783,7 @@ class WeddingAssemblyPipeline:
             batch_summary,
             reference_timing=reference_timing,
             reference_story_director=reference_story_director,
+            reference_style=reference_style,
         )
         plan = plan_cinematic_effects(plan, reference_style)
         if getattr(self.tools, 'ffmpeg_path', None):
