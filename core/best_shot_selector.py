@@ -28,7 +28,7 @@ def _visual_quality_risk(candidate):
     )
 
 
-def is_usable_wedding_candidate(candidate):
+def wedding_rejection_reason(candidate):
     """Gate editorial para o primeiro corte de casamento.
 
     Material apenas mediano continua elegível como fallback. O que é rejeitado
@@ -36,14 +36,14 @@ def is_usable_wedding_candidate(candidate):
     extremo, câmera no chão/teto e reposicionamento sem assunto.
     """
     if not isinstance(candidate, dict):
-        return False
+        return "invalid_candidate"
 
     try:
         duration_ms = int(candidate.get("duration_ms", 0) or 0)
     except (TypeError, ValueError):
         duration_ms = 0
     if duration_ms < 500:
-        return False
+        return "too_short"
 
     try:
         quality = float(candidate.get("score", 0) or 0)
@@ -62,28 +62,32 @@ def is_usable_wedding_candidate(candidate):
     # Motion Gate V2: um pico interno não pode ser "salvo" aparando bordas.
     # Se a confiança é razoável, removemos o take inteiro do corte automático.
     if motion_classification == "internal_whip" and motion_confidence >= 0.42:
-        return False
+        return "internal_whip"
 
     whip, shake, blur, composition = _visual_quality_risk(candidate)
     if whip >= 0.58:
-        return False
+        return "visual_whip"
     if shake >= 0.82:
-        return False
+        return "visual_shake"
     if blur >= 0.88:
-        return False
+        return "visual_blur"
     if composition >= 0.55:
-        return False
+        return "visual_composition"
 
     label = str(candidate.get("quality_label") or "").strip().lower()
     sampled = candidate.get("quality_sampled") is True
 
     # Hard reject técnico apenas para material praticamente inutilizável.
     if sampled and label == "fraca" and quality < 30.0:
-        return False
+        return "weak_sampled_quality"
     if sampled and quality > 0 and quality < 24.0:
-        return False
+        return "very_low_sampled_quality"
 
-    return True
+    return None
+
+
+def is_usable_wedding_candidate(candidate):
+    return wedding_rejection_reason(candidate) is None
 
 
 def candidate_selection_score(candidate):
