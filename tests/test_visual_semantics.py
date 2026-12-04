@@ -88,6 +88,15 @@ class VisualSemanticsTests(unittest.TestCase):
             )
         )
 
+    def test_compatible_cuda_reuses_existing_cpu_results(self):
+        self.model.identity = {**self.model.identity, "backend": "transformers-clip"}
+        self.pipeline.run(self.project, self.candidates)
+        self.model.identity = {**self.model.identity, "device": "cuda"}
+        result = self.pipeline.run(self.project, self.candidates)
+        self.assertEqual(result["analysis"]["reused_from_cache"], 2)
+        self.assertEqual(self.model.calls, 2)
+        self.assertEqual(result["analysis"]["execution_devices"], ["cpu"])
+
     def test_peak_accidental_floor_becomes_composition_risk(self):
         item = {
             "asset_id": "a",
