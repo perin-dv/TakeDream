@@ -120,20 +120,21 @@ WEDDING_STORY_WEIGHTS = {
 
 DEFAULT_DELIVERABLE_BY_PROFILE = {
     "Casamento": "trailer",
+    "15 Anos": "trailer",
 }
 
 
 def deliverables_for_profile(profile):
-    if profile == "Casamento":
+    if profile in DEFAULT_DELIVERABLE_BY_PROFILE:
         return tuple(WEDDING_DELIVERABLES.values())
     return ()
 
 
 def get_deliverable_preset(profile, key=None):
-    if profile != "Casamento":
+    if profile not in DEFAULT_DELIVERABLE_BY_PROFILE:
         return None
 
-    selected = key or DEFAULT_DELIVERABLE_BY_PROFILE["Casamento"]
+    selected = key or DEFAULT_DELIVERABLE_BY_PROFILE[profile]
     if selected not in WEDDING_DELIVERABLES:
         raise ValueError(f"Tipo de entrega de casamento inválido: {selected}")
     return WEDDING_DELIVERABLES[selected]
@@ -170,7 +171,7 @@ def normalize_deliverable(profile, key=None, target_seconds=None):
         "selection_strategy": preset.selection_strategy,
         "preserve_long_form": preset.preserve_long_form,
         "description": preset.description,
-        "story_budget": build_wedding_story_budget(preset.key, target),
+        "story_budget": build_wedding_story_budget(preset.key, target) if profile == "Casamento" else build_debutante_budget(target),
     }
 
 
@@ -199,3 +200,10 @@ def build_wedding_story_budget(key, target_seconds=None):
         "selection_strategy": preset.selection_strategy,
         "average_shot_seconds": preset.average_shot_seconds,
     }
+
+
+def build_debutante_budget(target):
+    weights = (("preparacao", .18), ("detalhes", .10), ("entrada", .16), ("familia", .18), ("valsa", .18), ("festa", .15), ("finale", .05))
+    sections = {key: int(target * weight) for key, weight in weights}
+    sections["finale"] += target - sum(sections.values())
+    return {"target_seconds": target, "sections": sections}
