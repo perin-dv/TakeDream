@@ -2,6 +2,7 @@ from pathlib import Path
 
 from core.assembly_quality import inspect_assembly, repair_timeline_metadata
 from core.global_edit_planner import fit_story_budget
+from core.debutante_story import build_debutante_director, choose_debutante_ending, select_debutante_story
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -303,6 +304,8 @@ def _apply_source_audio_policy(clips, project):
             or "fala/transcricao" in evidence
             or section == "votos_falas"
         )
+        if project.get("profile") == "15 Anos":
+            has_speech_evidence = False
         if has_speech_evidence:
             clip["source_audio_gain"] = 1.0
             clip["source_audio_role"] = "dialogue"
@@ -399,10 +402,12 @@ def build_wedding_assembly_plan(
     reference_timing=None,
     reference_story_director=None,
 ):
+    profile = project.get("profile", "Casamento")
+    debutante = profile == "15 Anos"
     deliverable = project.get("deliverable")
     if not isinstance(deliverable, dict):
         deliverable = normalize_deliverable(
-            "Casamento",
+            profile,
             project.get("deliverable_type"),
             project.get("target_duration_seconds"),
         )
@@ -429,7 +434,7 @@ def build_wedding_assembly_plan(
             max(base_clip_ms, int(base_clip_ms * 1.35)),
         )
 
-    story = build_story_candidate_plan(
+    story = {"engine": "debutante-story-director-v1", "story_order": [], "section_stats": []} if debutante else build_story_candidate_plan(
         candidates,
         library.get("assets", []),
         deliverable,
@@ -439,7 +444,13 @@ def build_wedding_assembly_plan(
     )
 
     director_applied = isinstance(reference_story_director, dict)
-    if director_applied:
+    if debutante:
+        reference_story_director = build_debutante_director(target_ms, base_clip_ms)
+        director_applied = True
+        ending = choose_debutante_ending(candidates)
+        selected_candidates = select_debutante_story(candidates, reference_story_director, max_clips, reserved=ending.get("candidate"))
+        story["story_order"] = [p["key"] for p in reference_story_director["phases"]]
+    elif director_applied:
         selected_candidates = arrange_candidates_by_reference(
             candidates,
             library.get("assets", []),
@@ -456,7 +467,8 @@ def build_wedding_assembly_plan(
     else:
         selected_candidates = story.get("selected_candidates", [])[:max_clips]
 
-    ending = EndingDirector().choose(candidates)
+    if not debutante:
+        ending = EndingDirector().choose(candidates)
     closing_candidate = ending.get("candidate")
     closing_clip = None
     body_target_ms = target_ms
@@ -558,7 +570,7 @@ def build_wedding_assembly_plan(
         "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
         "ending_director": {key: value for key, value in ending.items() if key != "candidate"},
         "visual_semantics_applied": any(clip.get("visual_semantics") for clip in final_clips),
-        "profile": "Casamento",
+        "profile": profile,
         "style": project.get("style", "Highlight"),
         "deliverable": deliverable,
         "target_duration_ms": target_ms,
@@ -569,7 +581,7 @@ def build_wedding_assembly_plan(
         "story_builder": story.get("engine", "wedding-story-builder-v1"),
         "story_builder_applied": True,
         "story_order": story.get("story_order", list(STORY_ORDER)),
-        "story_sections": _story_section_summary(story, final_clips),
+        "story_sections": (_director_phase_summary(reference_story_director, final_clips) if debutante else _story_section_summary(story, final_clips)),
         "classified_candidates": story.get("classified_candidates", 0),
         "unclassified_candidates": story.get("unclassified_candidates", 0),
         "reference_story_director": (
@@ -644,7 +656,7 @@ class WeddingAssemblyPipeline:
             for asset in library.get("assets", [])
         )
         motion_cache_stale = (
-            project.get("profile") == "Casamento"
+            project.get("profile") in ("Casamento", "15 Anos")
             and isinstance(batch_summary, dict)
             and str(batch_summary.get("motion_gate_schema") or "") != MOTION_GATE_SCHEMA
         )
@@ -717,16 +729,15 @@ class WeddingAssemblyPipeline:
             deliverable = project.get("deliverable")
             if not isinstance(deliverable, dict):
                 deliverable = normalize_deliverable(
-                    "Casamento",
+                    project.get("profile", "Casamento"),
                     project.get("deliverable_type"),
                     project.get("target_duration_seconds"),
                 )
             target_ms = int(deliverable["target_seconds"]) * 1000
-            reference_story_director = build_reference_story_director(
-                reference_style,
-                reference_music,
-                target_ms,
-            )
+            if project.get("profile") == "15 Anos":
+                reference_story_director = build_debutante_director(target_ms, _base_clip_ms(deliverable))
+            else:
+                reference_story_director = build_reference_story_director(reference_style, reference_music, target_ms)
             write_json(root / REFERENCE_STORY_DIRECTOR_PATH, reference_story_director)
             reference_timing = map_reference_timing(
                 reference_style,
@@ -771,6 +782,7 @@ class WeddingAssemblyPipeline:
             target_aspect_ratio=project.get("aspect_ratio", "16:9"),
             audio_settings=(project.get("review_settings") or {}).get("audio_settings"),
             music_path=music_source,
+            **({"event_profile": "15 Anos"} if project.get("profile") == "15 Anos" else {}),
             cancel=cancel,
             progress=lambda value: progress(48 + int(max(0, min(100, value)) * 0.52)),
             stage=stage,
