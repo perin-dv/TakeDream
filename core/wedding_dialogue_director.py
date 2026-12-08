@@ -163,7 +163,7 @@ def _cache_key(clip, start_ms, end_ms):
         stat.st_mtime_ns,
         int(start_ms),
         int(end_ms),
-        "wedding-dialogue-whisper-v1",
+        "wedding-dialogue-whisper-v2",
     ]
     return hashlib.sha256(json.dumps(payload).encode("utf-8")).hexdigest()
 
@@ -216,23 +216,24 @@ def _segment_windows(segments):
     windows = []
     valid = [item for item in (segments or []) if isinstance(item, dict) and str(item.get("text") or "").strip()]
     for index, segment in enumerate(valid):
-        group = [segment]
         start = int(segment.get("start_ms", 0) or 0)
         end = int(segment.get("end_ms", start) or start)
         text = str(segment.get("text") or "").strip()
         words = list(segment.get("words") or [])
+        windows.append({"start_ms": start, "end_ms": end, "text": text, "words": list(words)})
         for next_segment in valid[index + 1:index + 3]:
+            if int(next_segment.get("start_ms", end) or end) - end > 1000:
+                break
             next_end = int(next_segment.get("end_ms", end) or end)
             if next_end - start > 7200:
                 break
             combined_words = len((_plain(text + " " + str(next_segment.get("text") or ""))).split())
             if combined_words > 34:
                 break
-            group.append(next_segment)
             end = next_end
             text = (text + " " + str(next_segment.get("text") or "").strip()).strip()
             words.extend(next_segment.get("words") or [])
-        windows.append({"start_ms": start, "end_ms": end, "text": text, "words": words})
+            windows.append({"start_ms": start, "end_ms": end, "text": text, "words": list(words)})
     return windows
 
 
@@ -266,18 +267,39 @@ def dialogue_text_score(window):
     return round(score, 4)
 
 
+def _complete_dialogue_window(clip, analysis_start_ms, analysis_end_ms, window):
+    """Require the whole utterance plus a little breathing room to fit the cut.
+
+    Transcription punctuation is a heuristic, not linguistic proof of completion.
+    Avoid segments touching extraction boundaries or ending in an ellipsis.
+    """
+    text = str(window.get("text") or "").strip()
+    if not text or not text.endswith((".", "!", "?")) or text.endswith(("...", "…")):
+        return False
+    start = analysis_start_ms + int(window.get("start_ms", 0) or 0)
+    end = analysis_start_ms + int(window.get("end_ms", 0) or 0)
+    safe_start = int(clip.get("source_start_ms", clip["start_ms"]))
+    safe_end = int(clip.get("source_end_ms", clip["end_ms"]))
+    duration = int(clip["duration_ms"])
+    return (end > start and start >= max(safe_start, analysis_start_ms) + 180
+            and end <= min(safe_end, analysis_end_ms) - 250
+            and end-start+430 <= duration and safe_end-safe_start >= duration)
+
+
 def _shift_clip_to_dialogue(clip, analysis_start_ms, window):
     duration = max(1, int(clip.get("duration_ms", 0) or 0))
     safe_start = int(clip.get("source_start_ms", clip.get("start_ms", 0)) or 0)
     safe_end = int(clip.get("source_end_ms", clip.get("end_ms", safe_start)) or safe_start)
     phrase_start = analysis_start_ms + int(window.get("start_ms", 0) or 0)
     phrase_end = analysis_start_ms + int(window.get("end_ms", 0) or 0)
-    center = (phrase_start + phrase_end) // 2
-
-    if safe_end - safe_start >= duration:
-        new_start = max(safe_start, min(center - duration // 2, safe_end - duration))
-        clip["start_ms"] = int(new_start)
-        clip["end_ms"] = int(new_start + duration)
+    lower = max(safe_start, phrase_end + 250 - duration)
+    upper = min(safe_end-duration, phrase_start-180)
+    if lower > upper:
+        return False
+    center = (phrase_start + phrase_end + 70) // 2
+    new_start = max(lower, min(center-duration//2, upper))
+    clip["start_ms"] = int(new_start)
+    clip["end_ms"] = int(new_start + duration)
 
     clip["source_audio_role"] = "dialogue"
     clip["source_audio_gain"] = 1.0
@@ -286,6 +308,7 @@ def _shift_clip_to_dialogue(clip, analysis_start_ms, window):
     clip["dialogue_score"] = float(window.get("score", 0.0) or 0.0)
     clip["dialogue_source_start_ms"] = int(phrase_start)
     clip["dialogue_source_end_ms"] = int(phrase_end)
+    return True
 
 
 class WeddingDialogueDirector:
@@ -301,7 +324,7 @@ class WeddingDialogueDirector:
         *,
         cancel=None,
         stage=lambda text: None,
-        max_candidates=2,
+        max_candidates=6,
     ):
         """Annotates one clip with a short meaningful dialogue moment.
 
@@ -376,18 +399,22 @@ class WeddingDialogueDirector:
                         "visual_score": visual_score,
                         "language": transcript.get("language"),
                         "best_window": scored[0] if scored else None,
+                        "windows": scored,
                     }
                     records[key] = record
                     write_json(
                         path,
                         {
                             "schema_version": SCHEMA_VERSION,
-                            "engine": "wedding-dialogue-director-v1",
+                            "engine": "wedding-dialogue-director-v2",
                             "records": list(records.values()),
                         },
                     )
-                best = record.get("best_window")
-                if isinstance(best, dict) and str(best.get("text") or "").strip():
+                for best in record.get("windows") or []:
+                    if not _complete_dialogue_window(clip, analysis_start, analysis_end, best):
+                        continue
+                    if float(best.get("score",0) or 0) < .35:
+                        continue
                     combined = float(best.get("score", 0.0) or 0.0) + visual_score * 0.45
                     evaluated.append((combined, index, record, best))
         except ProcessingCancelled:
@@ -414,11 +441,12 @@ class WeddingDialogueDirector:
             if clip.get("source_audio_role") == "dialogue":
                 clip["source_audio_role"] = "music_priority"
                 clip["source_audio_gain"] = 0.0
-        _shift_clip_to_dialogue(
+        if not _shift_clip_to_dialogue(
             clips[index],
             int(record["analysis_start_ms"]),
             best,
-        )
+        ):
+            return {"selected_index":None,"reason":"phrase_does_not_fit","records":list(records.values())}
         stage(f"Votos selecionados: “{str(best.get('text') or '').strip()[:90]}”")
         return {
             "selected_index": index,
