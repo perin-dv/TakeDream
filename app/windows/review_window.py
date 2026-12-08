@@ -107,6 +107,7 @@ class ReviewWindow(QMainWindow):
             )
 
         self.plan = deepcopy(state["edit_plan"])
+        self.is_assembly = self.plan.get("source_kind") == "assembly_base"
         self.saved_plan = deepcopy(state["edit_plan"])
         self.output_path = state["output_path"]
 
@@ -450,7 +451,7 @@ class ReviewWindow(QMainWindow):
         caption_track_layout = QHBoxLayout(caption_track)
         caption_track_layout.setContentsMargins(10, 2, 10, 2)
         caption_track_layout.addWidget(
-            QLabel("Que lugar incrível!     Vamos explorar...     Incrível!")
+            QLabel("Legendas não disponíveis nesta montagem" if self.is_assembly else "Legendas geradas na prévia, quando ativadas")
         )
 
         caption_label = QLabel("Legendas")
@@ -469,7 +470,7 @@ class ReviewWindow(QMainWindow):
         audio_track_layout = QHBoxLayout(audio_track)
         audio_track_layout.setContentsMargins(10, 0, 10, 0)
         waveform_label = QLabel(
-            "▁▂▃▅▇▅▃▂▃▆▇▆▃▂▁  ▂▅▇▆▃▂  ▂▃▆▇▅▃▁"
+            "Áudio incorporado na montagem" if self.is_assembly else "Áudio da fonte"
         )
         waveform_label.setStyleSheet(
             "color:#42B5F5; font-weight:700;"
@@ -493,7 +494,9 @@ class ReviewWindow(QMainWindow):
         )
         music_track_layout = QHBoxLayout(music_track)
         music_track_layout.setContentsMargins(10, 0, 10, 0)
-        music_track_layout.addWidget(QLabel("Trilha"))
+        from pathlib import Path
+        music = self.project_data.get("music_source_path")
+        music_track_layout.addWidget(QLabel(Path(music).name if music else "Sem trilha selecionada"))
 
         music_label = QLabel("Música")
         music_label.setStyleSheet(
@@ -651,6 +654,7 @@ class ReviewWindow(QMainWindow):
             )
         )
         right_layout.addWidget(captions_card)
+        captions_card.setVisible(not self.is_assembly)
 
         self.auto_zoom_checkbox = ModernSwitch(
             "Zoom automático"
@@ -671,6 +675,7 @@ class ReviewWindow(QMainWindow):
             )
         )
         right_layout.addWidget(zoom_card)
+        zoom_card.setVisible(not self.is_assembly)
 
         caption_style_card = card()
         caption_style_layout = QVBoxLayout(caption_style_card)
@@ -713,6 +718,7 @@ class ReviewWindow(QMainWindow):
 
         caption_style_layout.addLayout(caption_styles_row)
         right_layout.addWidget(caption_style_card)
+        caption_style_card.setVisible(not self.is_assembly)
 
         ai_card = card()
         ai_layout = QVBoxLayout(ai_card)
@@ -788,6 +794,17 @@ class ReviewWindow(QMainWindow):
 
         ai_layout.addWidget(self.analyze_content_button)
         right_layout.addWidget(ai_card)
+        ai_card.setVisible(not self.is_assembly)
+        if self.is_assembly:
+            editorial_card = card()
+            editorial_layout = QVBoxLayout(editorial_card)
+            editorial_layout.addWidget(section_title("Montagem automática", "ai"))
+            self.editorial_label = QLabel()
+            self.editorial_label.setWordWrap(True)
+            editorial_layout.addWidget(self.editorial_label)
+            editorial_layout.addWidget(muted_label("Clique em um take da timeline e use Editar take / efeitos. Zoom, cor e velocidade são reconstruídos da mídia original.", True))
+            right_layout.addWidget(editorial_card)
+            self._refresh_editorial_summary()
         right_layout.addStretch(1)
 
         self.open_video_button = QPushButton(
@@ -992,7 +1009,8 @@ class ReviewWindow(QMainWindow):
         self._load_current_preview()
 
         try:
-            self.timeline.set_waveform(
+            if not self.is_assembly:
+                self.timeline.set_waveform(
                 load_or_create_waveform(
                     self.project_dir
                 )
@@ -1003,7 +1021,7 @@ class ReviewWindow(QMainWindow):
         cached_thumbnails = load_thumbnail_manifest(
             self.project_dir
         )
-        if cached_thumbnails:
+        if cached_thumbnails and not self.is_assembly:
             self.timeline.set_thumbnails(
                 cached_thumbnails
             )
@@ -1529,6 +1547,21 @@ class ReviewWindow(QMainWindow):
             != self.saved_settings
         )
 
+    def _refresh_editorial_summary(self):
+        if not hasattr(self, "editorial_label"):
+            return
+        try:
+            from core.editorial_review import inspect_editorial
+            assembly = read_json(self.project_dir / "decisions/wedding_assembly_plan.json")
+            clips = assembly["clips"]
+            report = inspect_editorial(assembly)
+            slow = sum(float(c.get("rendered_playback_rate",1)) < .999 for c in clips)
+            zoom = sum(float(c.get("zoom_scale",1)) > 1.001 for c in clips)
+            warnings = len(report.get("issues", []))
+            self.editorial_label.setText(f"{len(clips)} takes • {slow} em câmera lenta • {zoom} com zoom\\n{warnings} alertas heurísticos de planejamento. Confira a qualidade visual na prévia.")
+        except (OSError, ValueError, KeyError, TypeError):
+            self.editorial_label.setText("Decisões editoriais indisponíveis.")
+
     def _refresh_content_summary(self):
         analysis = self.content_analysis
 
@@ -1740,11 +1773,18 @@ class ReviewWindow(QMainWindow):
             if not ok:
                 return
             index = labels.index(chosen)
-            options = ["Mover para outra posição", "Substituir por take analisado", "Alterar efeitos e velocidade"]
+            options = ["Mover para outra posição", "Substituir por take analisado", "Alterar efeitos e velocidade", "Ajustar zoom do take", "Remover zoom de todos os takes"]
             action, ok = QInputDialog.getItem(self, "Editar montagem", "Operação:", options, 0, False)
             if not ok:
                 return
-            if action == options[0]:
+            if action == options[3]:
+                zoom, ok = QInputDialog.getDouble(self, "Enquadramento", "Escala (%)", float(clips[index].get("zoom_scale",1))*100, 100, 112, 1)
+                if not ok:
+                    return
+                operation = {"kind":"zoom","index":index,"scale":zoom/100}
+            elif action == options[4]:
+                operation = {"kind":"zoom","all":True,"scale":1.0}
+            elif action == options[0]:
                 number, ok = QInputDialog.getInt(self, "Nova posição", "Posição na montagem:", index+1, 1, len(clips))
                 if not ok or number == index+1:
                     return
@@ -1805,7 +1845,8 @@ class ReviewWindow(QMainWindow):
 
         if mode == "rerender":
             if (
-                self.auto_zoom_checkbox.isChecked()
+                not self.is_assembly
+                and self.auto_zoom_checkbox.isChecked()
                 and not self.content_analysis
             ):
                 QMessageBox.warning(
@@ -1918,6 +1959,7 @@ class ReviewWindow(QMainWindow):
                 _, self.project_data = self.project_manager.load_project(self.project_dir)
                 self.content_analysis = load_content_analysis(self.project_dir)
                 self.timeline.set_content_analysis(self.content_analysis)
+                self._refresh_editorial_summary()
             self.selection_label.setText(
                 "Nova prévia gerada com os ajustes."
             )
