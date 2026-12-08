@@ -172,7 +172,17 @@ def select_story(candidates, director, body_target_ms, max_clips, reserved=None)
                 diversity += 28
             if previous:
                 diversity += max(0,cosine(item,previous)-.82)*120
-            value = candidate_selection_score(item)-diversity-25*quality_risk(item)
+            # Repetition can occur across chapters and camera files, not only
+            # between adjacent shots. Penalize resemblance rather than throwing
+            # away otherwise usable footage at another rigid threshold.
+            if used:
+                similarity = max(cosine(item, old) for old in used)
+                diversity += max(0, similarity-.86)*160
+            residual_spikes = max(0, int(item.get("motion_internal_spike_samples") or 0))
+            motion_penalty = min(25, 8*residual_spikes)
+            if item.get("motion_classification") == "unstable_preserved":
+                motion_penalty += 18
+            value = candidate_selection_score(item)-diversity-25*quality_risk(item)-motion_penalty
             length = min(room, safe_duration(item), phase["target_shot_ms"])
             if 0 < room-length < floor:
                 length = min(room, safe_duration(item), round(phase["target_shot_ms"]*1.35))
