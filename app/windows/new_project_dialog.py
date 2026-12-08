@@ -512,6 +512,7 @@ class NewProjectDialog(QDialog):
         self._rebuild_style_buttons(styles)
         self._set_aspect(get_profile_definition(profile).aspect_ratio)
         self.wedding_setup.setVisible(profile in ("Casamento", "15 Anos"))
+        self.wedding_setup.branding_button.setVisible(profile == "Casamento")
 
         if not self.selected_media_paths:
             if profile in ("Casamento", "15 Anos"):
@@ -747,6 +748,8 @@ class NewProjectDialog(QDialog):
         }
         if self.selected_profile in ("Casamento", "15 Anos"):
             data.update(self.wedding_setup.data())
+            if self.selected_profile != "Casamento":
+                data.pop("branding", None)
         else:
             data.update(
                 {
