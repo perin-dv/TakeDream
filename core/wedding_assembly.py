@@ -11,6 +11,7 @@ from core.debutante_story import build_debutante_director, choose_debutante_endi
 from core.editorial_quality import measure_render_quality, propose_black_repair
 from core.editorial_review import inspect_editorial
 from core.editorial_evidence import calibrate_candidate
+from core.branding_director import normalize_branding, choose_background, mark_branding
 from core.batch_visual_analysis import (
     BATCH_VISUAL_ANALYSIS_PATH,
     MOTION_GATE_SCHEMA,
@@ -377,7 +378,7 @@ def _snap_selected_boundaries(clips, timing, minimum_ms=850):
     for left, right in zip(clips, clips[1:]):
         cursor += int(left["duration_ms"])
         # Protect the reserved ending and any planned dialogue window.
-        if (left.get("ending_director_selected") or right.get("ending_director_selected")
+        if (left.get("branding") or right.get("branding") or left.get("ending_director_selected") or right.get("ending_director_selected")
                 or left.get("source_audio_role") == "dialogue"
                 or right.get("source_audio_role") == "dialogue"):
             continue
@@ -471,6 +472,14 @@ def build_wedding_assembly_plan(
 
     editorial_v5 = (not debutante and deliverable_type in ("teaser", "trailer")
                     and any(item.get("visual_semantics") for item in candidates))
+    try:
+        branding = normalize_branding(project.get("branding"))
+    except ValueError as error:
+        raise ProcessingError(str(error)) from error
+    if branding and not editorial_v5:
+        raise ProcessingError("Branding V1 exige teaser ou trailer de casamento com análise semântica.")
+    intro_candidate = None
+    intro_clip = None
     editorial_report = None
     director_applied = isinstance(reference_story_director, dict)
     if editorial_v5:
@@ -502,6 +511,13 @@ def build_wedding_assembly_plan(
 
     if not debutante:
         ending = EndingDirector().choose(candidates)
+    if branding.get("outro"):
+        branded_end = choose_background(candidates, branding["outro"])
+        branded_end.update(story_section="finale", director_phase="finale",
+                           director_phase_label="Encerramento com logo",
+                           semantic_slot="closing", ending_director_selected=True)
+        ending = {"candidate":branded_end,"reason":"branding_background","fallback":False,
+                  "hold_ms":branding["outro"]["seconds"]*1000}
     closing_candidate = ending.get("candidate")
     closing_clip = None
     body_target_ms = target_ms
@@ -523,13 +539,30 @@ def build_wedding_assembly_plan(
         if editorial_v5:
             final_phase = next(p for p in reference_story_director["phases"] if p["key"] == "finale")
             hold_ms = min(hold_ms, max(3000, final_phase["budget_ms"]))
+        if branding.get("outro"):
+            hold_ms = branding["outro"]["seconds"]*1000
         closing_clip = _window(closing_candidate, hold_ms)
+        if closing_clip and branding.get("outro"):
+            mark_branding(closing_clip, "outro", branding["outro"])
         if closing_clip is not None:
             body_target_ms -= closing_clip["duration_ms"]
 
+    if branding.get("intro"):
+        intro_candidate = choose_background(candidates, branding["intro"], [closing_candidate] if closing_clip else [])
+        intro_clip = mark_branding(_window(intro_candidate, branding["intro"]["seconds"]*1000), "intro", branding["intro"])
+        body_target_ms -= intro_clip["duration_ms"]
     if editorial_v5:
+        if branding:
+            phases = [p for p in reference_story_director["phases"] if p["key"] != "finale"]
+            original = sum(p["budget_ms"] for p in phases)
+            if original > 0:
+                for p in phases:
+                    p["budget_ms"] = round(p["budget_ms"] * body_target_ms / original)
+                phases[-1]["budget_ms"] += body_target_ms - sum(p["budget_ms"] for p in phases)
+            next(p for p in reference_story_director["phases"] if p["key"]=="finale")["budget_ms"] = closing_clip["duration_ms"] if closing_clip else 0
+        pool = [c for c in candidates if not intro_candidate or c.get("asset_id") != intro_candidate.get("asset_id")]
         selected_candidates, editorial_report = select_editorial_story(
-            candidates, reference_story_director, body_target_ms, max_clips, reserved=closing_candidate if closing_clip else None)
+            pool, reference_story_director, body_target_ms, max_clips-int(bool(intro_clip)), reserved=closing_candidate if closing_clip else None)
         # Do not hide a classification shortage behind unrelated chapter labels.
         if not selected_candidates and not closing_clip:
             raise ProcessingError("Não há takes classificados com duração e diversidade suficientes para a montagem editorial.")
@@ -575,6 +608,14 @@ def build_wedding_assembly_plan(
         clip["timeline_end_ms"] = timeline_ms
         final_clips.append(clip)
 
+    if intro_clip:
+        intro_clip["timeline_start_ms"] = 0
+        intro_clip["timeline_end_ms"] = intro_clip["duration_ms"]
+        for clip in final_clips:
+            clip["timeline_start_ms"] += intro_clip["duration_ms"]
+            clip["timeline_end_ms"] += intro_clip["duration_ms"]
+        final_clips.insert(0, intro_clip)
+        timeline_ms += intro_clip["duration_ms"]
     if closing_clip:
         closing_clip["timeline_start_ms"] = timeline_ms
         timeline_ms += closing_clip["duration_ms"]
@@ -585,6 +626,10 @@ def build_wedding_assembly_plan(
         raise ProcessingError("A seleção automática não encontrou takes suficientes.")
 
     _apply_source_audio_policy(final_clips, project)
+    for clip in final_clips:
+        if clip.get("branding"):
+            clip["source_audio_role"] = "music_priority"
+            clip["source_audio_gain"] = 0.0
     snapped_boundaries = _snap_selected_boundaries(final_clips, reference_timing, minimum_ms=reference_story_director["minimum_take_ms"]) if editorial_v5 else _snap_selected_boundaries(final_clips, reference_timing)
 
     settings = project.get("review_settings") if isinstance(project.get("review_settings"), dict) else {}
@@ -611,6 +656,7 @@ def build_wedding_assembly_plan(
     return {
         "schema_version": "0.9" if editorial_v5 else "0.8",
         "editorial_selection": editorial_report,
+        "branding": branding,
         "editorial_director": reference_story_director if editorial_v5 else None,
         "candidate_gate": {"input_count": len(raw_candidates), "usable_count": len(candidates), "rejected_count": len(raw_candidates)-len(candidates), "reasons": dict(rejection_counts), "calibration": dict(calibration_counts)},
         "global_edit_planner": {"engine": "phase-budget-v1", **planner_report},
