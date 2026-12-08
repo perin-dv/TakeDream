@@ -161,7 +161,7 @@ def load_content_analysis(project_dir):
 
 def _resolve_source(root, project):
     source = Path(
-        project["source"]["original_path"]
+        project.get("review_source_path") or project["source"]["original_path"]
     )
 
     if not source.is_absolute():
@@ -188,6 +188,11 @@ class ContentPipeline:
         )
         check_cancelled(cancel)
 
+        if project.get("review_source_path") and project.get("wedding_assembly_plan_path"):
+            # Speech timestamps from the first raw camera do not describe this montage.
+            stage("Carregando decisões editoriais da montagem...")
+            progress(100)
+            return {"content_analysis":load_content_analysis(root),"thumbnail_paths":[]}
         transcript_path = root / TRANSCRIPT_PATH
         if not transcript_path.exists():
             raise ProcessingError(
