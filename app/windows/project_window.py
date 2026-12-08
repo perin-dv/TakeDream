@@ -25,6 +25,7 @@ from app.ui.components import (
     section_title,
 )
 from app.ui.icons import app_icon, icon_pixmap
+from app.ui.branding_setup import BrandingSetupDialog
 from app.ui.shell import TakeDreamSidebar
 from app.ui.theme import apply_app_theme
 from app.ui.windows import enable_dark_title_bar
@@ -344,6 +345,11 @@ class ProjectWindow(QMainWindow):
         ):
             pipeline_layout.addWidget(button)
 
+        self.branding_button = QPushButton("Identidade visual • Configurar logo antes da edição")
+        self.branding_button.clicked.connect(self.configure_branding)
+        delivery = self.project_data.get("deliverable") or {}
+        self.branding_button.setVisible(self.project_data.get("profile")=="Casamento" and delivery.get("type") in ("teaser","trailer"))
+        pipeline_layout.addWidget(self.branding_button)
         right_layout.addWidget(pipeline_card)
 
         results_card = card()
@@ -559,6 +565,15 @@ class ProjectWindow(QMainWindow):
 
         self.close()
 
+    def configure_branding(self):
+        if self.worker is not None or self._close_pending:
+            return
+        dialog = BrandingSetupDialog(self.project_data.get("branding"), self)
+        if dialog.exec():
+            self.project_manager.update_processing(self.project_dir, self.project_data.get("status","created"), branding=dialog.settings)
+            _, self.project_data = self.project_manager.load_project(self.project_dir)
+            self.status_label.setText("Identidade visual salva. Gere uma nova edição para aplicar.")
+
     def analyze_media(self):
         self._start_worker("analyze")
 
@@ -569,6 +584,7 @@ class ProjectWindow(QMainWindow):
         self._current_mode = mode
         self.analyze_button.setEnabled(False)
         self.process_button.setEnabled(False)
+        self.branding_button.setEnabled(False)
         self.edit_button.setEnabled(False)
         self.review_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
@@ -746,6 +762,7 @@ class ProjectWindow(QMainWindow):
 
         self.analyze_button.setEnabled(True)
         self.process_button.setEnabled(True)
+        self.branding_button.setEnabled(True)
         self.edit_button.setEnabled(self._can_edit)
         self.review_button.setEnabled(self._can_review)
         self.cancel_button.setEnabled(False)
