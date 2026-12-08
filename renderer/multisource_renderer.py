@@ -140,7 +140,8 @@ def _slow_motion_score(clip):
         return 0.0
 
     tags = _semantic_tag_scores(clip)
-    if tags.get("vows", 0.0) >= 0.22:
+    editorial = bool(clip.get("editorial_evidence"))
+    if tags.get("vows", 0.0) >= (0.55 if editorial else 0.22):
         return 0.0
     hero = max(
         tags.get("kiss", 0.0),
@@ -158,6 +159,8 @@ def _slow_motion_score(clip):
         tags.get("debutante_waltz", 0.0),
         tags.get("debutante_entrance", 0.0),
     )
+    if editorial and section in ("making_of", "casal", "recepcao"):
+        hero = max(hero, *(tags.get(tag,0.0) for tag in ("dress_detail","bouquet_detail","ring_detail","holding_hands","makeup","hair","decor_detail","family_moment")))
     semantics = clip.get("visual_semantics")
     roles = semantics.get("roles") if isinstance(semantics, dict) else {}
     try:
@@ -189,7 +192,7 @@ def _slow_rate_for_fps(fps):
 
 
 def _select_slow_motion_rates(clips, fps_values):
-    """Marca poucos hero shots para câmera lenta sem alterar a duração final."""
+    """Marca destaques para câmera lenta sem alterar a duração final."""
     rates = [1.0 for _ in clips]
     if not clips:
         return rates
@@ -202,6 +205,15 @@ def _select_slow_motion_rates(clips, fps_values):
     if len(clips) >= 95:
         max_count = 4
 
+    # For calibrated short wedding edits, spread more accents across the film.
+    # Keep legacy behavior for other profiles and preserve all manual overrides.
+    editorial = any(clip.get("editorial_evidence") for clip in clips)
+    total_ms = sum(int(clip.get("duration_ms",0) or 0) for clip in clips)
+    if editorial:
+        max_count = min(12, max(1, round(total_ms/14000)))
+    spacing_ms = 6500 if editorial else 18000
+    max_slow_ms = total_ms * .32 if editorial else total_ms
+    slow_ms = 0
     midpoints = _timeline_midpoints(clips)
     ranked = []
     for index, clip in enumerate(clips):
@@ -219,9 +231,13 @@ def _select_slow_motion_rates(clips, fps_values):
     ranked.sort(reverse=True)
     selected = []
     for _score, index, rate in ranked:
-        if any(abs(midpoints[index] - midpoints[other]) < 18000 for other in selected):
+        if any(abs(midpoints[index] - midpoints[other]) < spacing_ms for other in selected):
+            continue
+        duration = int(clips[index]["duration_ms"])
+        if slow_ms + duration > max_slow_ms:
             continue
         rates[index] = rate
+        slow_ms += duration
         selected.append(index)
         if len(selected) >= max_count:
             break
@@ -617,6 +633,10 @@ class MultiSourceRenderer:
         # é transformado em slow motion, e os dois efeitos não brigam pelo áudio.
         slow_motion_rates = _select_slow_motion_rates(clips, fps_values)
         self.last_slow_motion_count = sum(1 for rate in slow_motion_rates if rate < 0.999)
+        for index, (clip, rate) in enumerate(zip(clips, slow_motion_rates)):
+            source_start, source_duration = _input_window(clip, rate)
+            clip.update(rendered_playback_rate=rate, rendered_source_start_ms=source_start,
+                        rendered_source_end_ms=source_start+source_duration, source_fps=fps_values[index])
         self.last_dialogue_focus_count = len(dialogue_focus)
 
         graph_fd, graph_name = tempfile.mkstemp(
