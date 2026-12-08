@@ -307,7 +307,7 @@ class ExportPipeline:
             progress(3)
 
             caption_file = (
-                prepare_caption_file(
+                None if edit_plan.get("source_kind") == "assembly_base" else prepare_caption_file(
                     root,
                     project,
                     edit_plan,
@@ -317,7 +317,7 @@ class ExportPipeline:
                 )
             )
             zoom_events = (
-                zoom_events_for_settings(
+                [] if edit_plan.get("source_kind") == "assembly_base" else zoom_events_for_settings(
                     root,
                     settings,
                 )
