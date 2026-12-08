@@ -85,6 +85,16 @@ class AssemblyRevisionPipeline:
             raise ProcessingError("Restaure os cortes manuais antes de editar os takes brutos.")
         if operation["kind"] == "move":
             revised = reorder_take(plan, int(operation["index"]), int(operation["new_index"]))
+        elif operation["kind"] == "zoom":
+            revised = deepcopy(plan)
+            scale = float(operation.get("scale",1))
+            if not 1 <= scale <= 1.12:
+                raise ValueError("Zoom precisa estar entre 100% e 112%.")
+            if operation.get("all"):
+                for clip in revised["clips"]:
+                    clip["zoom_scale"] = scale
+            else:
+                revised["clips"][int(operation["index"])]["zoom_scale"] = scale
         elif operation["kind"] == "effect":
             revised = change_take_effect(plan, int(operation["index"]), operation["look"], operation["speed"])
         elif operation["kind"] == "color":
