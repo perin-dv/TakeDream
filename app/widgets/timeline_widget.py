@@ -287,6 +287,16 @@ class TimelineWidget(QWidget):
                 )
 
             painter.fillRect(rect, fill)
+            if self._plan.get("source_kind") == "assembly_base":
+                painter.setPen(QPen(QColor("#11162E"), 2))
+                painter.drawRect(rect.adjusted(1,1,-1,-1))
+                if width >= 23:
+                    painter.setPen(QColor("#F4ECFF"))
+                    number = segment.get("assembly_take_index")
+                    label = str(number+1) if isinstance(number,int) else str(index+1)
+                    if width >= 85:
+                        label += f" • {(segment['end_ms']-segment['start_ms'])/1000:.1f}s"
+                    painter.drawText(rect.adjusted(4,2,-3,-2), Qt.AlignmentFlag.AlignCenter, label)
 
             if segment.get("reason", "").startswith("manual"):
                 painter.setPen(QPen(QColor("#ffd166"), 1))
@@ -303,7 +313,7 @@ class TimelineWidget(QWidget):
 
         self._paint_multisource_cuts(painter, area, duration)
 
-        if self._waveform:
+        if self._waveform and self._plan.get("source_kind") != "assembly_base":
             center_y = area.center().y()
             half_height = area.height() * 0.42
             painter.setPen(
