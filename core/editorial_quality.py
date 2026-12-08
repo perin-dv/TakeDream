@@ -47,7 +47,7 @@ def propose_black_repair(plan, measurement, candidates):
         return None
     intervals = measurement.get("black_intervals") or []
     for index, clip in enumerate(plan.get("clips") or []):
-        if clip.get("ending_director_selected") or clip.get("source_audio_role") == "dialogue":
+        if clip.get("branding") or clip.get("ending_director_selected") or clip.get("source_audio_role") == "dialogue":
             continue
         if not any(clip["timeline_start_ms"] + 250 <= item["start_ms"]
                    and item["end_ms"] <= clip["timeline_end_ms"] - 250
