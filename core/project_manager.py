@@ -70,6 +70,7 @@ class ProjectManager:
         target_duration_seconds=None,
         reference_video=None,
         music_path=None,
+        branding=None,
     ):
         name = name.strip()
 
@@ -138,6 +139,10 @@ class ProjectManager:
                 "Vídeo de referência e música guiada estão disponíveis nos perfis Casamento e 15 Anos."
             )
 
+        from core.branding_director import normalize_branding
+        branding = normalize_branding(branding)
+        if branding and (profile != "Casamento" or not deliverable or deliverable.get("type") not in ("teaser","trailer")):
+            raise ValueError("Branding V1 está disponível em teaser e trailer de casamento.")
         project_dir = self._create_unique_project_directory(name)
 
         for folder in (
@@ -186,6 +191,7 @@ class ProjectManager:
                 deliverable.get("target_seconds") if deliverable else None
             ),
             "wedding_setup": wedding_setup,
+            "branding": branding,
             "reference_video_path": str(reference_path) if reference_path else None,
             "music_source_path": str(music_source) if music_source else None,
             "review_settings": {
