@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.ui.components import SelectionCardButton
+from app.ui.branding_setup import BrandingSetupDialog
 from app.ui.icons import app_icon
 from core.deliverables import deliverables_for_profile, get_deliverable_preset
 
@@ -44,6 +45,7 @@ class WeddingSetupWidget(QFrame):
         self.selected_deliverable = "trailer"
         self.reference_video_path = ""
         self.music_path = ""
+        self.branding = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(13, 12, 13, 12)
@@ -172,11 +174,15 @@ class WeddingSetupWidget(QFrame):
         self.reference_status.setStyleSheet("font-size:11px; color:#7653A6;")
         root.addWidget(self.reference_status)
 
+        self.branding_button = QPushButton("Identidade visual • Configurar logo (opcional)")
+        self.branding_button.clicked.connect(self.configure_branding)
+        root.addWidget(self.branding_button)
         self.set_deliverable("trailer")
 
     def set_deliverable(self, key):
         preset = get_deliverable_preset("Casamento", key)
         self.selected_deliverable = preset.key
+        self.branding_button.setEnabled(preset.key in ("teaser","trailer"))
 
         for name, button in self.deliverable_buttons.items():
             blocked = button.blockSignals(True)
@@ -233,10 +239,18 @@ class WeddingSetupWidget(QFrame):
             text = "Sem referência: o TakeDream usa o estilo de evento selecionado."
         self.reference_status.setText(text)
 
+    def configure_branding(self):
+        dialog = BrandingSetupDialog(self.branding, self)
+        if dialog.exec():
+            self.branding = dialog.settings
+            self.branding_button.setText(f"Identidade visual • {len(self.branding)} logo(s) configurada(s)" if self.branding else "Identidade visual • Configurar logo (opcional)")
+            self.changed.emit()
+
     def data(self):
         return {
             "deliverable_type": self.selected_deliverable,
             "target_duration_seconds": int(self.duration_spin.value()),
             "reference_video": self.reference_video_path or None,
             "music_path": self.music_path or None,
+            "branding": self.branding if self.selected_deliverable in ("teaser","trailer") else {},
         }
