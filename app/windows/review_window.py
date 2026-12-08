@@ -1010,11 +1010,7 @@ class ReviewWindow(QMainWindow):
 
         try:
             if not self.is_assembly:
-                self.timeline.set_waveform(
-                load_or_create_waveform(
-                    self.project_dir
-                )
-            )
+                self.timeline.set_waveform(load_or_create_waveform(self.project_dir))
         except (OSError, ValueError, wave.Error, EOFError):
             pass
 
@@ -1558,7 +1554,7 @@ class ReviewWindow(QMainWindow):
             slow = sum(float(c.get("rendered_playback_rate",1)) < .999 for c in clips)
             zoom = sum(float(c.get("zoom_scale",1)) > 1.001 for c in clips)
             warnings = len(report.get("issues", []))
-            self.editorial_label.setText(f"{len(clips)} takes • {slow} em câmera lenta • {zoom} com zoom\\n{warnings} alertas heurísticos de planejamento. Confira a qualidade visual na prévia.")
+            self.editorial_label.setText(f"{len(clips)} takes • {slow} em câmera lenta • {zoom} com zoom\n{warnings} alertas heurísticos de planejamento. Confira a qualidade visual na prévia.")
         except (OSError, ValueError, KeyError, TypeError):
             self.editorial_label.setText("Decisões editoriais indisponíveis.")
 
