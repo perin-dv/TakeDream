@@ -242,6 +242,9 @@ def _select_slow_motion_rates(clips, fps_values):
         if len(selected) >= max_count:
             break
     for index, clip in enumerate(clips):
+        if clip.get("branding") and clip.get("cinematic_speed") not in ("normal","slow","ramp"):
+            fps = fps_values[index] if index < len(fps_values) else 0
+            rates[index] = _slow_rate_for_fps(fps)
         requested = clip.get("cinematic_speed")
         if requested not in ("slow", "ramp"):
             continue
@@ -344,6 +347,7 @@ class MultiSourceRenderer:
     ):
         filters = []
         labels = []
+        logo_index = len(clips) + int(bool(music_path))
         slow_motion_rates = slow_motion_rates or [1.0 for _ in clips]
         dialogue_focus_indexes = set(dialogue_focus_indexes or [])
         # Only confirmed, audible, normal-speed dialogue may drive the sidechain.
@@ -401,7 +405,21 @@ class MultiSourceRenderer:
             if effects:
                 video_filters.extend(effects)
                 video_filters.append("format=yuv420p")
-            filters.append(f"[{index}:v:0]" + ",".join(video_filters) + f"[v{index}]")
+            branding = clip.get("branding") or {}
+            if branding.get("logo_path"):
+                filters.append(f"[{index}:v:0]" + ",".join(video_filters) + f"[basev{index}]")
+                # PNG input is looped for the reserved shot; fade alpha only.
+                fade = min(.7, duration_s / 4)
+                logo_w = max(2, _even(width*.32))
+                logo_h = max(2, _even(height*.23))
+                filters.append(f"[{logo_index}:v:0]scale={logo_w}:{logo_h}:force_original_aspect_ratio=decrease,"
+                               f"setsar=1,format=rgba,fps=30,trim=duration={duration_s:.6f},setpts=PTS-STARTPTS,"
+                               f"fade=t=in:st=0:d={fade:.3f}:alpha=1,"
+                               f"fade=t=out:st={duration_s-fade:.6f}:d={fade:.3f}:alpha=1[logo{index}]")
+                filters.append(f"[basev{index}][logo{index}]overlay=x=(W-w)/2:y=(H-h)/2:shortest=1[v{index}]")
+                logo_index += 1
+            else:
+                filters.append(f"[{index}:v:0]" + ",".join(video_filters) + f"[v{index}]")
 
             gain = _source_audio_gain(clip)
             if music_path:
@@ -509,6 +527,10 @@ class MultiSourceRenderer:
             )
         if music_path:
             command.extend(["-i", str(Path(music_path).expanduser().resolve())])
+        for clip in clips:
+            branding = clip.get("branding") or {}
+            if branding.get("logo_path"):
+                command.extend(["-loop","1","-framerate","30","-t",_sec(clip["duration_ms"]),"-i",str(Path(branding["logo_path"]).resolve())])
         command.extend(
             [
                 "-/filter_complex",
