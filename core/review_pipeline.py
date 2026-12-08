@@ -120,7 +120,8 @@ class ReviewRenderPipeline:
         )
         progress(5)
 
-        caption_file = prepare_caption_file(
+        assembly_base = edit_plan.get("source_kind") == "assembly_base"
+        caption_file = None if assembly_base else prepare_caption_file(
             root,
             project,
             edit_plan,
@@ -128,7 +129,7 @@ class ReviewRenderPipeline:
             self.tools,
             source,
         )
-        zoom_events = zoom_events_for_settings(
+        zoom_events = [] if assembly_base else zoom_events_for_settings(
             root,
             settings,
         )
