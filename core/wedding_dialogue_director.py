@@ -99,7 +99,7 @@ def _visual_risk(clip):
 
 def dialogue_candidate_score(clip):
     """Ranks likely bride/groom vow shots before doing expensive transcription."""
-    if not isinstance(clip, dict) or clip.get("audio_present") is False:
+    if not isinstance(clip, dict) or clip.get("audio_present") is False or clip.get("branding"):
         return -1.0
     duration = int(clip.get("duration_ms", 0) or 0)
     if duration < 1800:
