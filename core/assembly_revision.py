@@ -36,7 +36,7 @@ def reorder_take(plan, index, new_index):
     clips = result["clips"]
     if not (0 <= index < len(clips) and 0 <= new_index < len(clips)):
         raise ValueError("Posição inválida.")
-    if any(clips[i].get("ending_director_selected") for i in (index, new_index)):
+    if any(clips[i].get("ending_director_selected") or clips[i].get("branding") for i in (index, new_index)):
         raise ValueError("O encerramento reservado precisa permanecer no final.")
     clips.insert(new_index, clips.pop(index))
     return rebuild_positions(result)
@@ -49,7 +49,7 @@ def replace_take(plan, index, candidate):
     if not 0 <= index < len(clips):
         raise ValueError("Take inválido.")
     old = clips[index]
-    if old.get("ending_director_selected"):
+    if old.get("ending_director_selected") or old.get("branding"):
         raise ValueError("O encerramento reservado não pode ser substituído por este comando.")
     if not is_usable_wedding_candidate(candidate):
         raise ValueError("Take rejeitado pelo filtro técnico.")
